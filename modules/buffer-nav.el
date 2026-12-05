@@ -8,8 +8,10 @@
   "Non-nil if BUF takes part in C-; / C-' cycling: a file or dired buffer
 of this workspace."
   (and (or (buffer-file-name buf)
+           (string= (buffer-name buf) "*scratch*")
            (provided-mode-derived-p (buffer-local-value 'major-mode buf)
-                                    'dired-mode))
+                                    'dired-mode
+                                    'magit-mode))
        (suhas/persp-buffer-p buf)))
 
 (defun suhas/--leave-terminal-panel ()

@@ -31,11 +31,20 @@
         evil-want-C-u-scroll t          ; C-u scrolls up, as in Vim
         evil-split-window-below t
         evil-vsplit-window-right t
-        evil-respect-visual-line-mode t) ; j/k follow wrapped lines
+        evil-respect-visual-line-mode t  ; j/k follow wrapped lines
+        ;; Insert state types with Emacs keys (C-a, C-e, C-k, C-w, C-y ...).
+        ;; Still Evil's insert state: `.', counts (3ihello) and one undo
+        ;; step per insert keep working. ESC (to normal) and C-z stay Evil's.
+        ;; Read when Evil loads, so it must be set here, not in :config.
+        evil-disable-insert-state-bindings t)
   :config
   ;; C-r redoes, with Emacs's built-in undo. Must go through the setter:
   ;; a plain `setq' leaves Evil's redo function unset.
   (evil-set-undo-system 'undo-redo)
+
+  ;; Emacs keys in insert state (see :init) also after a reload (SPC c r):
+  ;; Evil is loaded then, and only the setter drops its insert keys.
+  (customize-set-variable 'evil-disable-insert-state-bindings t)
 
   ;; Normal state binds M-. to `evil-repeat-pop-next', hiding xref's
   ;; jump-to-definition (`gd' does the same job), and C-. to
@@ -43,9 +52,10 @@
   (keymap-unset evil-normal-state-map "M-." t)
   (keymap-unset evil-normal-state-map "C-." t)
 
-  ;; dired, Info and magit keep their native keys (Emacs state).
+  ;; dired and magit keep their native keys (Emacs state). Info is a
+  ;; reading buffer (below).
   ;; (`magit-mode' covers every magit buffer; the repo list is separate.)
-  (dolist (mode '(dired-mode Info-mode magit-mode magit-repolist-mode))
+  (dolist (mode '(dired-mode magit-mode magit-repolist-mode))
     (evil-set-initial-state mode 'emacs))
 
   ;; SPC = leader in normal/visual/motion state. An intercept map, so no
@@ -58,9 +68,8 @@
 
 ;; Complete Vim-style bindings for the modes listed in the init call below:
 ;;   ibuffer   marking/deleting need it to work at all
-;;   compile   moving around *compilation*
-;;   xref      RET on a result
 ;;   speedbar  see below
+;; (compilation and xref buffers are reading buffers, see below.)
 ;; Set up right after Evil loads, and only once evil-collection is
 ;; installed (on a first start Evil loads while it is being installed).
 (use-package evil-collection
@@ -69,7 +78,7 @@
   :commands (evil-collection-define-key
              evil-collection-set-readonly-bindings)
   :config
-  (evil-collection-init '(ibuffer compile speedbar xref)))
+  (evil-collection-init '(ibuffer speedbar)))
 
 (defun suhas/maybe-enable-evil ()
   "Turn Evil on at startup unless `suhas/vim-mode-enabled' is nil.
@@ -96,13 +105,46 @@ An error here (package missing or broken) is reported, never fatal."
 ;;; PER-MODE TOUCHES
 ;;; ============================================================
 
-;; help and flymake diagnostics: normal state for movement, plus a working
-;; `q' (normal state would otherwise claim it for macro recording).
-(with-eval-after-load 'help-mode
-  (with-eval-after-load 'evil
-    (evil-set-initial-state 'help-mode 'normal)
-    (evil-collection-set-readonly-bindings 'help-mode-map)))
+;; Reading buffers: Evil's motion state, so hjkl, w/b, / and C-d/C-u move
+;; and nothing edits. A key the mode binds itself keeps its Emacs meaning
+;; (q quits, RET follows, n/p/g in compilation and grep, Info's n/p/l/u):
+;; the mode's map is made "overriding" for motion state. Every other key
+;; is Vim, and h always moves left (help and Info bind it to their help).
+;; SPC stays the leader.
+;; Not every read-only buffer: initial states are inherited, so plain
+;; `special-mode' would also take occur (editable), the debugger and every
+;; process/package list. dired, magit, agenda, ibuffer keep their own setup.
+(defconst suhas/--reading-modes
+  '((help-mode              help-mode              help-mode-map)
+    (info                   Info-mode              Info-mode-map)
+    (compile                compilation-mode       compilation-mode-map)
+    (grep                   grep-mode              grep-mode-map)
+    (xref                   xref--xref-buffer-mode xref--xref-buffer-mode-map)
+    (simple                 messages-buffer-mode   messages-buffer-mode-map)
+    (shortdoc               shortdoc-mode          shortdoc-mode-map)
+    (apropos                apropos-mode           apropos-mode-map)
+    (man                    Man-mode               Man-mode-map)
+    (nov                    nov-mode               nov-mode-map))
+  "Reading buffers in motion state: (FEATURE MODE KEYMAP).")
 
+(with-eval-after-load 'evil
+  (pcase-dolist (`(,feature ,mode ,map) suhas/--reading-modes)
+    (evil-set-initial-state mode 'motion)
+    (with-eval-after-load feature
+      (evil-make-overriding-map (symbol-value map) 'motion)
+      (evil-define-key* 'motion (symbol-value map) "h" #'evil-backward-char))))
+
+;; `e' in grep and xref results edits them (normal state). C-c C-c goes
+;; back without running mode hooks, so Evil is told here.
+(defun suhas/--reading-state-again (&rest _)
+  "Return to the buffer's initial Evil state (motion for reading buffers)."
+  (when (bound-and-true-p evil-local-mode)
+    (evil-change-to-initial-state)))
+(advice-add 'grep-edit-save-changes :after #'suhas/--reading-state-again)
+(advice-add 'xref-edit-save-changes :after #'suhas/--reading-state-again)
+
+;; flymake diagnostics: normal state for movement, plus a working `q'
+;; (normal state would otherwise claim it for macro recording).
 (with-eval-after-load 'flymake
   (with-eval-after-load 'evil
     (evil-collection-set-readonly-bindings 'flymake-diagnostics-buffer-mode-map)
@@ -130,6 +172,18 @@ An error here (package missing or broken) is reported, never fatal."
 
 (dolist (hook '(dired-mode-hook magit-mode-hook magit-repolist-mode-hook))
   (add-hook hook #'suhas/emacs-leader-mode))
+
+;; Editing file names in dired (C-x C-q): SPC types a space there. The
+;; leader comes back on C-c C-c / C-c C-k, which return to dired without
+;; running dired's mode hook.
+(defun suhas/--wdired-leader-off ()
+  "Let SPC type a space while editing file names (wdired)."
+  (suhas/emacs-leader-mode -1))
+(defun suhas/--wdired-leader-on (&rest _)
+  "Give dired its SPC leader back after editing file names."
+  (suhas/emacs-leader-mode 1))
+(add-hook 'wdired-mode-hook #'suhas/--wdired-leader-off)
+(advice-add 'wdired-change-to-dired-mode :after #'suhas/--wdired-leader-on)
 
 ;;; ============================================================
 ;;; ESCAPE
@@ -247,9 +301,9 @@ An error here (package missing or broken) is reported, never fatal."
 ;; reserved for the user, so no package binds it).
 (keymap-global-set "C-c o" #'other-window)
 
-(keymap-global-set "C-;" #'suhas/next-buffer)
+(keymap-global-set "C-," #'suhas/next-buffer)
 (keymap-global-set "C-'" #'suhas/prev-buffer)
-(keymap-global-set "C-," #'suhas/toggle-last-buffer)
+(keymap-global-set "C-;" #'suhas/toggle-last-buffer)
 (keymap-global-set "C-c v" #'suhas/toggle-vim-mode)
 
  ;; ── cursor movement with M-p,n ────────────────────────────

@@ -16,7 +16,7 @@ Every table names the command, so =M-x COMMAND= or =C-h f COMMAND= works too.
 | C-M-x   | hold Ctrl and Alt                                                    |
 | C-x C-f | Ctrl+x, then Ctrl+f                                                  |
 | C-x 4 f | Ctrl+x, then 4, then f                                               |
-| SPC     | the leader: Space in Vim normal/visual state, in dired and in magit  |
+| SPC     | the leader: Space in every Vim state but insert, in dired and magit  |
 | C-c SPC | the same leader from anywhere (insert state, terminals, Vim keys off) |
 | RET DEL | Enter, Backspace                                                     |
 | ESC     | the Escape key                                                       |
@@ -312,18 +312,17 @@ paragraph, =vit= select a tag's contents.
 | C-w =   | balance-windows          | equal sizes                        |
 
 ** Insert state
+Typing uses Emacs keys (see Emacs editing): =C-a= =C-e= line start / end,
+=C-k= kill line, =C-y= paste, =C-w= cut region, =M-f= =M-b= by word. It is
+still Vim's insert state: =.= repeats it, counts work (=3ihello=), one =u=
+undoes it. =ESC= is the only way back; =i= =a= =o= enter again.
 #+name: keys-evil-insert
 | Key   | Command                    | Does                                 |
 |-------+----------------------------+--------------------------------------|
 | ESC   | evil-normal-state          | back to normal state                 |
-| C-o   | evil-execute-in-normal-state | one normal-state command           |
-| C-w   | evil-delete-backward-word  | delete word before cursor            |
-| C-r   | evil-paste-from-register   | paste a register                     |
-| C-n   | evil-complete-next         | complete from buffer words (C-p)     |
-| C-t   | evil-shift-right-line      | indent line (C-d outdent)            |
-| C-e   | evil-copy-from-below       | copy character from the line below   |
-| C-y   | evil-copy-from-above       | copy character from the line above   |
-| C-v   | evil-quoted-insert         | insert next key literally            |
+| C-a   | move-beginning-of-line     | line start (C-e end)                 |
+| C-k   | kill-line                  | kill to end of line                  |
+| C-y   | yank                       | paste (M-y older)                    |
 
 ** Visual state
 #+name: keys-evil-visual
@@ -355,9 +354,7 @@ paragraph, =vit= select a tag's contents.
 
 * Emacs editing
 These work with Vim keys off, in Emacs state (=C-z=), in the minibuffer and
-in insert state, except the Ctrl keys insert state keeps for Vim: =C-a= =C-d=
-=C-e= =C-k= =C-n= =C-o= =C-p= =C-q= =C-r= =C-t= =C-v= =C-w= =C-y= =C-z= (see
-Insert state). Language modes refine a few to their own version (=C-M-a=,
+in insert state. Language modes refine a few to their own version (=C-M-a=,
 =C-M-h=, =M-a=, =M-q= know about functions and blocks).
 ** Moving
 #+name: keys-emacs-move
@@ -694,17 +691,30 @@ and issues.
 | C-c '     | org-edit-special             | edit code block in its own mode         |
 | C-c -     | org-ctrl-c-minus             | cycle list style                        |
 
+=TAB=, =M-RET= and =M-<arrows>= work in every Vim state; =M-h= =M-j= =M-k=
+=M-l= in normal and insert state (there they replace Emacs's =M-h= mark,
+=M-j= comment line, =M-k= kill sentence, =M-l= downcase). Insert state types
+with Emacs keys, as everywhere.
+
 Agenda (=SPC o a=): =n= / =p= move, =RET= open, =t= TODO state, =.= today,
 =f= / =b= forward / back, =d= =w= =m= day / week / month, =q= quit.
 org-roam: =SPC o r ...= (see Leader).
 
 * Other buffers
+Reading buffers (help, Info, =*compilation*=, grep, xref results,
+=*Messages*=, man, apropos, shortdoc) are in Vim motion state: =j= =k= =h=,
+=w= =b=, =/=, =C-d= =C-u= move, nothing edits, =SPC= is the leader. A key
+the buffer defines itself keeps its own meaning (the table below), so =l= is
+"back" in help and Info, and =g= re-runs in compilation and grep.
+
 | Buffer               | Keys                                                  |
 |----------------------+-------------------------------------------------------|
 | help                 | q quit, TAB next link, RET follow, l / r back / forward |
+| Info (C-h i)         | n / p next / previous node, u up, l back, RET follow, m menu, q |
 | ibuffer (SPC b i)    | m mark, d flag delete, x execute, S save, g refresh, q |
 | xref results         | RET open, n / p next / previous                       |
 | *compilation* / grep | RET open, n / p next / previous error, g re-run       |
+| grep / xref: edit    | e edit the results in place (Vim keys), C-c C-c back  |
 | flymake list         | RET open, q quit                                      |
 | speedbar (C-x l)     | SPC / o expand, n / p move, q close                   |
 | ediff                | n / p next / previous diff, a / b take A / B, q quit  |

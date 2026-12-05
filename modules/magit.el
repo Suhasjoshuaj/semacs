@@ -14,9 +14,11 @@
   (magit-display-buffer-function #'magit-display-buffer-fullframe-status-v1)
   ;; ...and `q' puts your previous window layout (terminal panel
   ;; included) back.
-  (magit-bury-buffer-function #'magit-restore-window-configuration)
-  :config
-  ;; SPC g r and `magit-status' outside a repo offer all your repos.
+  (magit-bury-buffer-function #'magit-restore-window-configuration))
+
+;; SPC g r and `magit-status' outside a repo offer all your repos.
+;; Set when magit-repos loads: SPC g r loads only that file, not magit.
+(with-eval-after-load 'magit-repos
   (setq magit-repository-directories
         (mapcar (lambda (dir) (cons dir suhas/repo-root-depth)) (suhas/repo-roots))))
 

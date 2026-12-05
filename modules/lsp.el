@@ -34,7 +34,20 @@
                  `((python-mode python-ts-mode) . ,suhas/python-lsp-command)))
   ;; Your own entries (local.el) go in front of everything.
   (dolist (entry (reverse suhas/lsp-server-overrides))
-    (add-to-list 'eglot-server-programs entry)))
+    (add-to-list 'eglot-server-programs entry))
+  ;; Safety net: a change announced but never completed (seen with clangd
+  ;; on Windows) made eglot send a broken message and error with
+  ;; (wrong-type-argument consp #<marker>). Send the whole file instead,
+  ;; as eglot itself does when changes get out of step.
+  (advice-add 'eglot--signal-textDocument/didChange :before
+              #'suhas/--lsp-check-changes))
+
+(defun suhas/--lsp-check-changes (&rest _)
+  "Resend the whole file when a recorded change was never completed."
+  (when (and (listp eglot--recent-changes)
+             (seq-some (lambda (change) (consp (nth 2 change)))
+                       eglot--recent-changes))
+    (setq eglot--recent-changes :emacs-messup)))
 
 ;;; ============================================================
 ;;; AUTO-START — only when it is cheap and certain to work

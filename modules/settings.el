@@ -71,7 +71,7 @@ when a shell startup file changes, or with M-x suhas/env-refresh.")
 
 (defvar suhas/repo-root-candidates
   '("~/.emacs.d" "~/code" "~/projects" "~/dev" "~/src" "~/repos" "~/work" "~/workspace"
-    "~/git" "~/cpp")
+    "~/git" "~/cpp" "~/practice" "~/trial")
   "Folders that CONTAIN your repos, or that are themselves a project.
 Folders that don't exist are ignored, so one list can serve several machines.
 Used by: SPC p p (project discovery), SPC s f, SPC s g/G, magit repo list.")
@@ -104,7 +104,7 @@ searched further, so monorepos are not split.")
 (defvar suhas/themes
   '(modus-vivendi-tinted modus-vivendi modus-operandi-tinted modus-operandi
     misterioso tango-dark wombat deeper-blue wheatgrass
-    gruber-darker chyla-dark inkpot haki)
+    gruber-darker)
   "Themes offered by the theme menu. Ones not installed on a machine are skipped.")
 
 (defvar suhas/default-theme 'modus-vivendi-tinted

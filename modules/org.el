@@ -41,8 +41,11 @@
     (require 'org-roam nil t)))
 (add-hook 'org-mode-hook #'suhas/org-buffer-setup)
 
-;; Vim-style structure editing, and TAB for folding (Evil's normal state
-;; claims TAB for jump-forward; inside org it folds again).
+;; Vim-style structure editing, and TAB for folding (Evil's normal and
+;; visual states claim TAB for jump-forward; inside org it folds again).
+;; M-RET and M-<arrows> are org's own and work in every state.
+;; In insert state M-h/j/k/l stay org's, hiding Emacs's M-h (mark),
+;; M-j (new comment line), M-k (kill sentence) and M-l (downcase).
 (with-eval-after-load 'evil
   (with-eval-after-load 'org
     (evil-define-key* '(normal insert) org-mode-map
@@ -50,6 +53,9 @@
       (kbd "M-l") #'org-metaright
       (kbd "M-j") #'org-metadown
       (kbd "M-k") #'org-metaup
+      (kbd "TAB") #'org-cycle
+      (kbd "<tab>") #'org-cycle)
+    (evil-define-key* 'visual org-mode-map
       (kbd "TAB") #'org-cycle
       (kbd "<tab>") #'org-cycle)))
 

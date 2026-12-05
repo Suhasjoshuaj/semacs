@@ -152,4 +152,15 @@ Emacs, only a tree-sitter one."
 (add-hook 'java-mode-hook #'suhas/java-style)
 (add-hook 'java-ts-mode-hook #'suhas/java-style)
 
+;; EPUB novels: nov.el, loaded only when you open a .epub.
+;; Needs `unzip' on PATH (Git Bash has it on Windows).
+;; Pure Vim keys while reading (motion state, nothing edits).
+(use-package nov
+  :mode ("\\.epub\\'" . nov-mode)
+  :custom
+  (nov-text-width 80)      ; reading column; t = full window width
+  :config
+  (define-key nov-mode-map (kbd "l") nil)
+  (define-key nov-mode-map (kbd "b") #'nov-history-back))
 ;;; langs.el ends here
+

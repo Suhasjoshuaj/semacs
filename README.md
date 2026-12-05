@@ -8,11 +8,10 @@ Windows is supported from one removable file.
 plus `git`, `ripgrep` and `fd` on your PATH. `SPC c h` (the doctor) tells you
 what is present and what is missing.
 
-**What was actually tested (version 4.0):** every command described here was
-run on Emacs 31.1 on Linux with the real packages, in terminal Emacs
-(`emacs -nw`). A graphical frame was smoke-tested (start, theme, font,
-modeline, terminal panel, `` C-` ``, which-key). Not tested: Windows and
-native compilation. Treat the first Windows start as the remaining test.
+**What was actually tested:** semacs is used daily on Linux and Windows
+(Emacs 31.1). Every command described here was also run on Linux with the
+real packages, in terminal Emacs (`emacs -nw`) and in a graphical frame.
+Not tested: native compilation.
 
 ---
 
@@ -103,9 +102,20 @@ probed as a version control system.
 **Every key, stock Emacs and Vim included, is in `KEYS.org` (`SPC c k`).**
 The essentials:
 
-`SPC` is the leader in normal/visual state, and also in dired and magit
-buffers. **`C-c SPC` is the same leader everywhere else** (insert state, the
-terminal, Vim mode off). Press it and wait: which-key lists what follows.
+`SPC` is the leader in normal/visual state and in reading buffers, and also
+in dired and magit buffers. **`C-c SPC` is the same leader everywhere else**
+(insert state, the terminal, Vim mode off). Press it and wait: which-key
+lists what follows.
+
+**Vim states.** Normal, visual and operator keys are pure Vim. Insert state
+types with Emacs keys (`C-a` `C-e` line start/end, `C-k` kill, `C-y` paste,
+`M-f` `M-b` words) but is still Vim's insert state: `.` repeats it, counts
+work (`3ihello`), one `u` undoes it, `ESC` goes back. Reading buffers (help,
+Info, compilation, grep, xref results, `*Messages*`, man) are in motion
+state: `hjkl` and the usual motions move, and a key the buffer defines itself
+keeps its meaning (`q` quit, `RET` follow, `n`/`p`, `g` re-run, Info's
+`l`/`u`). dired, magit and the agenda keep their Emacs keys, with `SPC` as
+the leader. The terminal sends every key to the program (see Terminal).
 
 | Key | Action |
 |---|---|
@@ -353,4 +363,4 @@ against your snapshot.
 
 ---
 
-**Version 4.3** (November 2026) · Emacs 31.1+
+**Version 4.1** (November 2026) · Emacs 31.1+

@@ -15,6 +15,7 @@
   (persp-suppress-no-prefix-key-warning t)
   ;; Oldest first, so M-2 keeps meaning "the second one I opened".
   (persp-sort 'oldest)
+  (persp-initial-frame-name "1")
   :config
   (persp-mode 1))
 

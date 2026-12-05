@@ -181,7 +181,7 @@ must not remove your current one."
                 " "
                 (:eval (bound-and-true-p evil-mode-line-tag))
                 mode-line-buffer-identification
-                (:propertize "  %l:%c" face shadow)
+                (:propertize "  %l:%c  ")
                 (vc-mode vc-mode)
                 mode-line-format-right-align
                 mode-line-misc-info
