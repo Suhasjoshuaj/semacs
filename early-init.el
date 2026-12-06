@@ -23,10 +23,10 @@
 ;;; EVIL — must be set before ANYTHING loads evil
 ;;; ============================================================
 
-;; evil is byte-compiled (and so loaded) inside package-install on a first
-;; start, earlier than modules/evil.el runs.
-(setq evil-want-keybinding nil
-      evil-want-integration t)
+;; No Vim keys in special buffers (they stay in Emacs state). Set here
+;; because evil is byte-compiled (and so loaded) inside package-install on
+;; a first start, earlier than modules/evil.el runs.
+(setq evil-want-keybinding nil)
 
 ;;; ============================================================
 ;;; FRAME — no chrome, no resize, no white flash
@@ -47,7 +47,6 @@
       frame-resize-pixelwise t)
 
 (setq inhibit-startup-screen t
-      inhibit-startup-echo-area-message user-login-name
       initial-scratch-message nil
       ;; *scratch* in lisp-interaction-mode would pull in the whole
       ;; prog-mode stack (flymake, diff-hl, ...) before the first keypress.
@@ -73,9 +72,11 @@
   (setq file-name-handler-alist
         (delete-dups (append file-name-handler-alist
                              suhas--file-name-handler-alist))))
-;; Depth -90: runs before anything else on the hook, so an error in a
-;; later function can never leave TRAMP and compressed files broken.
-(add-hook 'emacs-startup-hook #'suhas--restore-file-name-handlers -90)
+;; Right after init, BEFORE the files named on the command line are
+;; visited (`emacs log.gz', `emacs /ssh:host:/etc/hosts'); `emacs-startup-hook'
+;; runs only after those. Depth -90: an error in a later function can never
+;; leave TRAMP and compressed files broken.
+(add-hook 'after-init-hook #'suhas--restore-file-name-handlers -90)
 
 (setq warning-suppress-types '((lexical-binding)
                                (files missing-lexbind-cookie)))

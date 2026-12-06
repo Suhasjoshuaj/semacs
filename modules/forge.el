@@ -2,8 +2,11 @@
 ;;;
 ;;; GitHub / GitLab from magit: list and review PRs, create them, read issues.
 ;;;
-;;; SETUP (once): forge needs an access token in ~/.authinfo (or the
-;;; auth-source you use): https://magit.vc/manual/forge/Token-Creation.html
+;;; SETUP (once): forge needs an access token in ~/.authinfo.gpg
+;;; (encrypted; core.el reads it first):
+;;; https://magit.vc/manual/forge/Token-Creation.html
+;;; Write the line in ~/.authinfo, run `gpg -c ~/.authinfo', delete the
+;;; plain file. Emacs asks the passphrase in the minibuffer.
 ;;; Then in a repo:  SPC g s (magit status), SPC g f or N (forge menu).
 ;;;
 ;;; Loads the first time you use it (SPC g f, or N / ' in magit), never

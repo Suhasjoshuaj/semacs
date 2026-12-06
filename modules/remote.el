@@ -17,6 +17,21 @@
       remote-file-name-inhibit-locks t
       remote-file-name-inhibit-auto-save-visited t
       ;; Small files travel inline; bigger ones use scp.
-      tramp-copy-size-limit (* 1024 1024))
+      tramp-copy-size-limit (* 1024 1024)
+      ;; An unreachable host gives up after 15 s instead of 60.
+      tramp-connection-timeout 15)
+
+;; Remote processes (git for magit and diff-hl, rg, compile, language
+;; servers) start directly over the existing ssh/docker/kubectl connection
+;; instead of through a remote shell: several times faster per call. Not
+;; `vc-ignore-dir-regexp': project.el stops its root search at that regexp,
+;; so remote projects would no longer be found.
+(defun suhas/--tramp-direct-async ()
+  "Use direct asynchronous processes for every TRAMP method that supports it."
+  (connection-local-set-profile-variables
+   'suhas-remote-direct-async '((tramp-direct-async-process . t)))
+  (connection-local-set-profiles '(:application tramp) 'suhas-remote-direct-async))
+(with-eval-after-load 'tramp
+  (suhas/--tramp-direct-async))
 
 ;;; remote.el ends here

@@ -1,7 +1,7 @@
 ;;; ui.el --- Theme, font, modeline, visual polish  -*- lexical-binding: t; -*-
 ;;;
-;;; No UI packages: everything here is built into Emacs. Font, size, theme
-;;; list and padding are knobs in settings.el.
+;;; Built into Emacs, apart from one theme package (gruber-darker). Font,
+;;; size, theme list and padding are knobs in settings.el.
 
 ;;; ============================================================
 ;;; LINE NUMBERS
@@ -21,7 +21,6 @@
 
 (setq scroll-margin 2
       scroll-conservatively 101
-      scroll-step 0
       scroll-preserve-screen-position t
       ;; Mouse wheel: the same distance on every click, no acceleration.
       mouse-wheel-progressive-speed nil
@@ -104,6 +103,22 @@ must not remove your current one."
                           :box '(:line-width (1 . 4) :style flat-button))))
   (set-face-attribute 'line-number-current-line nil :weight 'bold))
 
+;; The one theme in `suhas/themes' that is not built in: installed here
+;; (so every machine has it), loaded only when you pick it.
+(use-package gruber-darker-theme)
+
+(defun suhas/--theme-quietly (load-theme-fn &rest args)
+  "Load a theme without Emacs 31's missing lexical-binding cookie warning.
+Theme files are face data; older ones (gruber-darker) lack the cookie and
+would pop up *Warnings* every time they load. Their harmless face notes
+(\":foreground nil\") stay in *Messages*, out of the echo area."
+  (require 'warnings)
+  (let ((inhibit-message t)
+        (warning-suppress-log-types
+         (cons '(files missing-lexbind-cookie) warning-suppress-log-types)))
+    (apply load-theme-fn args)))
+
+(advice-add #'load-theme :around #'suhas/--theme-quietly)
 (advice-add #'load-theme :before #'suhas/theme-before-load)
 (advice-add #'load-theme :after #'suhas/theme-after-load)
 
@@ -203,9 +218,15 @@ must not remove your current one."
 ;;; ============================================================
 
 ;; Long lines run off the edge in code; prose wraps at word boundaries.
+;; YAML and TOML are text modes in Emacs but are data: they stay like code.
 (setq-default truncate-lines t
               cursor-in-non-selected-windows nil)
-(add-hook 'text-mode-hook #'visual-line-mode)
+
+(defun suhas/--wrap-prose ()
+  "Wrap lines at word boundaries in prose buffers, not in data files."
+  (unless (derived-mode-p '(yaml-ts-mode toml-ts-mode))
+    (visual-line-mode 1)))
+(add-hook 'text-mode-hook #'suhas/--wrap-prose)
 
 (blink-cursor-mode -1)
 

@@ -115,8 +115,8 @@ Needs git and a C/C++ compiler on PATH."
 
 (defun suhas/treesit-hint ()
   "Say why a file opened in fundamental-mode when its grammar is missing.
-Go, Rust, TypeScript, YAML, TOML and Dockerfile have no classic mode in
-Emacs, only a tree-sitter one."
+Go, Rust, TypeScript, YAML, TOML, Dockerfile, CMake, PHP and Elixir have
+no classic mode in Emacs, only a tree-sitter one."
   (when (and buffer-file-name (eq major-mode 'fundamental-mode))
     (let ((mode (assoc-default buffer-file-name auto-mode-alist #'string-match-p)))
       (when (and mode (symbolp mode)
@@ -134,33 +134,61 @@ Emacs, only a tree-sitter one."
       typescript-ts-mode-indent-offset 2
       css-indent-offset 2
       c-ts-mode-indent-offset 4
+      ;; K&R braces. Emacs's default C style is GNU, which indents the
+      ;; braces of an `if' by half a step (with 4: braces at 4, body at 8).
+      ;; A project's .clang-format still wins for SPC e f.
+      c-ts-mode-indent-style 'k&r
+      c-default-style '((java-mode . "java") (awk-mode . "awk") (other . "k&r"))
       c-basic-offset 4
       java-ts-mode-indent-offset 4
       ;; Go indents with real tabs; show them 4 wide like everything else.
       go-ts-mode-indent-offset 4)
 
+;;; ============================================================
+;;; EVERY LANGUAGE — folding, words, indentation
+;;; ============================================================
+
+;; Folding. Emacs 31's hideshow folds by the tree-sitter syntax tree in
+;; ts modes (functions, classes, blocks), by braces elsewhere.
+;;   Vim keys:  za toggle  zc / zo close / open  zM / zR all closed / open
+;;   Emacs:     C-c @ C-c toggle, C-c @ C-t / C-a  all closed / open
+;; CamelCase and snake_case parts are words for M-f / M-b / M-DEL / C-w
+;; (Emacs keys, insert state): getUserName is three words.
+(defun suhas/--code-buffer-setup ()
+  "Folding and sub-word movement in code buffers."
+  (hs-minor-mode 1)
+  (subword-mode 1))
+(add-hook 'prog-mode-hook #'suhas/--code-buffer-setup)
+
+;; Indentation guess: a file indented with 2 spaces or tabs keeps that
+;; style when you edit it, instead of this config's 4 spaces. Only where
+;; the project has no .editorconfig (that one is authoritative) and only
+;; for local files.
+(use-package dtrt-indent
+  :commands (dtrt-indent-mode)
+  :custom (dtrt-indent-verbosity 0))
+
+(defun suhas/--guess-indentation ()
+  "Adopt the indentation the file already uses, unless .editorconfig decides."
+  (when (and buffer-file-name
+             (not (file-remote-p buffer-file-name))
+             (not (locate-dominating-file buffer-file-name ".editorconfig"))
+             (fboundp 'dtrt-indent-mode))
+    (dtrt-indent-mode 1)))
+(dolist (hook '(prog-mode-hook yaml-ts-mode-hook))
+  (add-hook hook #'suhas/--guess-indentation))
+
 (use-package markdown-mode
   :mode (("\\.md\\'" . markdown-mode)
          ("README\\'" . markdown-mode)))
 
-(defun suhas/java-style ()
-  "Java: spaces, and trailing whitespace trimmed on save."
-  (setq-local indent-tabs-mode nil)
-  (when (derived-mode-p 'java-mode)   ; the classic (CC Mode) variant
-    (c-set-style "java"))
-  (add-hook 'before-save-hook #'delete-trailing-whitespace nil t))
-(add-hook 'java-mode-hook #'suhas/java-style)
-(add-hook 'java-ts-mode-hook #'suhas/java-style)
-
 ;; EPUB novels: nov.el, loaded only when you open a .epub.
 ;; Needs `unzip' on PATH (Git Bash has it on Windows).
-;; Pure Vim keys while reading (motion state, nothing edits).
+;; Emacs state with nov's own keys (n/p chapter, SPC scroll, l/r history):
+;; see `suhas/--reading-modes' in evil.el.
 (use-package nov
   :mode ("\\.epub\\'" . nov-mode)
   :custom
-  (nov-text-width 80)      ; reading column; t = full window width
-  :config
-  (define-key nov-mode-map (kbd "l") nil)
-  (define-key nov-mode-map (kbd "b") #'nov-history-back))
+  (nov-text-width 80))     ; reading column; t = full window width
 ;;; langs.el ends here
 

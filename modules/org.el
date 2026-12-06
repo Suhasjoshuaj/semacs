@@ -31,7 +31,11 @@
   ;; Text under a heading is shown indented (display only, not in the file).
   (org-startup-indented t)
   (org-cycle-separator-lines 1)
-  (org-ellipsis " …"))
+  (org-ellipsis " …")
+  ;; Link types loaded with org. The default also pulls in gnus, bbdb,
+  ;; rmail, mhe, irc, w3m, docview, bibtex and eww: about 100 libraries,
+  ;; which doubled the first org open (1.6 s -> 0.7 s measured).
+  (org-modules '(ol-doi ol-info)))
 
 (defun suhas/org-buffer-setup ()
   "Prose defaults for org buffers; load org-roam for notes in the roam folder."

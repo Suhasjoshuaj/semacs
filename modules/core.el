@@ -28,6 +28,8 @@
 (defvar suhas--package-install-failed nil
   "Non-nil once a package failed to install in this session.")
 
+(defvar package--initialized)
+(defvar package-archive-contents)
 (defun suhas/--package-available-p (package)
   "Non-nil if PACKAGE is in the archive listings, fetching them if needed.
 The fetch is abandoned after 30 seconds, so a dead network or a
@@ -168,6 +170,13 @@ switched on here instead of during startup.")
 ;;; FILES — no litter in project directories
 ;;; ============================================================
 
+(defun suhas/--temp-file-p (file)
+  "Non-nil if FILE is in the system temp folder (on Windows too).
+Programs' edit-in-Emacs files (C-. e, git's) live there and are gone a
+moment later: no language server, no recent-files entry."
+  (string-prefix-p (expand-file-name temporary-file-directory)
+                   (expand-file-name file) suhas/windows-p))
+
 (setq backup-directory-alist
       `(("." . ,(expand-file-name "backups/" user-emacs-directory)))
       auto-save-file-name-transforms
@@ -175,7 +184,13 @@ switched on here instead of during startup.")
       lock-file-name-transforms
       `((".*" ,(expand-file-name "locks/" user-emacs-directory) t))
       ;; Copy, so symlinks and hard links in a repo are never replaced.
-      backup-by-copying t)
+      backup-by-copying t
+      ;; No backups of git's own files (commit messages, rebase todo):
+      ;; they are throwaway, and only filled backups/.
+      backup-enable-predicate
+      (lambda (name)
+        (and (normal-backup-enable-predicate name)
+             (not (string-match-p "/\\.git/" name)))))
 (dolist (dir '("backups" "auto-saves" "locks"))
   (make-directory (expand-file-name dir user-emacs-directory) t))
 
@@ -307,9 +322,9 @@ switched on here instead of during startup.")
       require-final-newline t
       undo-limit (* 10 1024 1024)
       undo-strong-limit (* 15 1024 1024)
-      select-enable-clipboard t
       select-enable-primary t
-      which-func-unknown "")
+      ;; A stray C-x C-c would kill every terminal and agent at once.
+      confirm-kill-emacs #'y-or-n-p)
 
 ;; Pop-up buffers (help, grep results, a file opened from the terminal
 ;; panel) go to ANOTHER existing window instead of splitting again. A split
@@ -330,10 +345,22 @@ switched on here instead of during startup.")
 (electric-pair-mode 1)
 (add-hook 'suhas/first-input-hook #'repeat-mode)
 
-;; M-x compile: follow the output, jump to the first error, render colours.
+;; M-x compile: follow the output, jump to the first error (only when its
+;; file location is known), render colours.
 (setq compilation-ask-about-save nil
-      compilation-auto-jump-to-first-error t)
+      compilation-scroll-output 'first-error
+      compilation-auto-jump-to-first-error 'if-location-known)
 (add-hook 'compilation-filter-hook #'ansi-color-compilation-filter)
+
+;;; ============================================================
+;;; SECRETS — tokens (forge, TRAMP, SQL) stay encrypted
+;;; ============================================================
+
+;; auth-source reads ~/.authinfo.gpg first and saves new entries there;
+;; the plain file is only a fallback. The gpg passphrase is asked in the
+;; minibuffer, so it also works in a daemon and over SSH.
+(setq auth-sources '("~/.authinfo.gpg" "~/.authinfo")
+      epg-pinentry-mode 'loopback)
 
 ;; which-key (built in): shows what can follow SPC or any prefix.
 (setq which-key-idle-delay 0.5)

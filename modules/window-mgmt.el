@@ -16,8 +16,54 @@
   ;; Oldest first, so M-2 keeps meaning "the second one I opened".
   (persp-sort 'oldest)
   (persp-initial-frame-name "1")
+  (persp-state-default-file (expand-file-name "persp-state" user-emacs-directory))
   :config
   (persp-mode 1))
+
+;;; ============================================================
+;;; SAVED WORKSPACES — survive a restart or a crash
+;;; ============================================================
+
+;; Each workspace's files, dired buffers and window layout (terminals are
+;; not restorable). Saved on exit and while idle, but only when there is
+;; more than the initial workspace: a quick one-file session must not
+;; overwrite a real saved state. SPC v s saves by hand, SPC v o restores.
+
+(defun suhas/workspace-save ()
+  "Save every workspace's buffers and layout (SPC v s)."
+  (interactive)
+  (persp-state-save persp-state-default-file)
+  (message "Workspaces saved"))
+
+(defun suhas/workspace-restore ()
+  "Reopen the workspaces saved last time (SPC v o)."
+  (interactive)
+  (unless (file-exists-p persp-state-default-file)
+    (user-error "No saved workspaces yet (SPC v s saves them)"))
+  (persp-state-load persp-state-default-file))
+
+(defun suhas/--workspace-autosave ()
+  "Save the workspaces quietly when there is more than the initial one."
+  (when (and (bound-and-true-p persp-mode)
+             (cdr (persp-names)))
+    (let ((inhibit-message t)
+          (message-log-max nil))
+      (with-demoted-errors "semacs workspace save: %S"
+        (persp-state-save persp-state-default-file)))))
+(add-hook 'kill-emacs-hook #'suhas/--workspace-autosave)
+
+(defvar suhas--workspace-timer nil
+  "Idle timer for `suhas/--workspace-autosave' (kept so a reload replaces it).")
+(when (timerp suhas--workspace-timer)
+  (cancel-timer suhas--workspace-timer))
+(setq suhas--workspace-timer
+      (and suhas/workspace-autosave-interval
+           (run-with-idle-timer suhas/workspace-autosave-interval t
+                                #'suhas/--workspace-autosave)))
+
+(suhas/leader
+ "v s" #'suhas/workspace-save
+ "v o" #'suhas/workspace-restore)
 
 (defun suhas/persp-switch-nth (n)
   "Switch to the Nth workspace (1-based) in creation order."
@@ -44,7 +90,6 @@
       (set-window-buffer (nth i windows)
                          (nth (mod (1+ i) (length windows)) buffers)))))
 
-(keymap-global-set "C-x +" #'balance-windows)
 (keymap-global-set "C-x -" #'shrink-window)
 (keymap-global-set "C-x |" #'shrink-window-horizontally)
 

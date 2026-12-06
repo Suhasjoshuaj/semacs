@@ -82,7 +82,7 @@ The module's name is remembered in `suhas/failed-modules' for
         gc-cons-percentage 0.1)
   (when (timerp suhas--gc-timer) (cancel-timer suhas--gc-timer))
   (setq suhas--gc-timer (run-with-idle-timer 15 t #'garbage-collect)))
-;; Depth -90 (see early-init.el): nothing later on the hook can skip it.
+;; Depth -90: an error in a later function on the hook cannot skip it.
 (add-hook 'emacs-startup-hook #'suhas/gc-restore -90)
 
 (defun suhas/display-startup-time ()

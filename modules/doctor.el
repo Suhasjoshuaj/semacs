@@ -95,7 +95,17 @@
                       ("Go"          "gopls")
                       ("Java"        "jdtls")
                       ("Bash"        "bash-language-server")
-                      ("YAML"        "yaml-language-server")))
+                      ("YAML"        "yaml-language-server")
+                      ("TOML"        "tombi")
+                      ("Dockerfile"  "docker-langserver")
+                      ("HTML/CSS/JSON" "vscode-html-language-server")
+                      ("CMake"       "neocmakelsp" "cmake-language-server")
+                      ("Lua"         "lua-language-server")
+                      ("Ruby"        "ruby-lsp" "solargraph")
+                      ("PHP"         "phpactor")
+                      ("C#"          "csharp-ls" "omnisharp" "OmniSharp")
+                      ("Elixir"      "language_server.sh" "language_server.bat"
+                                     "start_lexical.sh")))
         (let ((found (apply #'suhas/doctor--exe (cdr spec))))
           (add (if found 'ok 'info) (car spec) (or found "not installed"))))
 
@@ -161,6 +171,7 @@
   (expand-file-name "package-versions.eld" user-emacs-directory)
   "Tracked record of the package versions this config was last known to work with.")
 
+(defvar package--initialized)
 (defun suhas/--installed-package-versions ()
   "Alist (NAME . VERSION-STRING) of installed packages, sorted by name."
   (require 'package)

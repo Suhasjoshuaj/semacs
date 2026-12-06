@@ -14,6 +14,10 @@
   (eglot-ignored-server-capabilities '(:documentHighlightProvider))
   ;; Shut a server down when its last buffer is closed.
   (eglot-autoshutdown t)
+  ;; A definition inside a dependency (Go module cache, a JDK or Maven
+  ;; jar's sources, site-packages) stays connected to the project's
+  ;; server, so gd / M-? keep working from there.
+  (eglot-extend-to-xref t)
   ;; Never freeze the editor while a server starts (jdtls takes seconds).
   (eglot-sync-connect nil)
   ;; No log of every JSON message.
@@ -41,6 +45,14 @@
   ;; as eglot itself does when changes get out of step.
   (advice-add 'eglot--signal-textDocument/didChange :before
               #'suhas/--lsp-check-changes))
+
+;; Snippets from the language server: completing a function call inserts
+;; its arguments as placeholders; TAB / S-TAB move between them. Eglot
+;; uses yasnippet only when it is installed, and yasnippet itself loads
+;; on the first such completion, never at startup. No snippet
+;; collection: only what the server sends.
+(use-package yasnippet
+  :commands (yas-minor-mode yas-expand-snippet))
 
 (defun suhas/--lsp-check-changes (&rest _)
   "Resend the whole file when a recorded change was never completed."
@@ -89,12 +101,17 @@ Deferred to the end of the current command, so per-directory environments
   (when (and suhas/lsp-auto-start
              buffer-file-name
              (not (file-remote-p buffer-file-name))
+             ;; Not for throwaway files (C-. e, git's own temp files): a
+             ;; server would start for one edit.
+             (not (suhas/--temp-file-p buffer-file-name))
              (not (derived-mode-p 'emacs-lisp-mode)))
     (add-hook 'post-command-hook #'suhas/--lsp-start 'append t)))
 
-;; yaml-ts-mode is a text mode, hence the second hook.
+;; yaml-ts-mode and toml-ts-mode are text modes, hence the extra hooks
+;; (yaml-language-server; taplo for Cargo.toml / pyproject.toml).
 (add-hook 'prog-mode-hook #'suhas/lsp-ensure)
 (add-hook 'yaml-ts-mode-hook #'suhas/lsp-ensure)
+(add-hook 'toml-ts-mode-hook #'suhas/lsp-ensure)
 
 ;;; ============================================================
 ;;; FLYMAKE — diagnostics

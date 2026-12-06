@@ -28,12 +28,12 @@ the =C-c= alternatives listed next to them.
 #+name: keys-global
 | Key          | Command                           | Does                                                  |
 |--------------+-----------------------------------+-------------------------------------------------------|
-| C-;          | suhas/next-buffer                 | next file or dired buffer of this workspace           |
+| C-,          | suhas/next-buffer                 | next file or dired buffer of this workspace           |
 | C-'          | suhas/prev-buffer                 | previous file or dired buffer                         |
-| C-,          | suhas/toggle-last-buffer          | the buffer this window showed before                  |
-| C-c n        | suhas/next-buffer                 | = C-; (terminal Emacs)                                |
+| C-;          | suhas/toggle-last-buffer          | the buffer this window showed before                  |
+| C-c n        | suhas/next-buffer                 | = C-, (terminal Emacs)                                |
 | C-c p        | suhas/prev-buffer                 | = C-' (terminal Emacs)                                |
-| C-c b        | suhas/toggle-last-buffer          | = C-, (terminal Emacs)                                |
+| C-c b        | suhas/toggle-last-buffer          | = C-; (terminal Emacs)                                |
 | C-`          | suhas/terminal-toggle             | go to the terminal; from it, hide the panel           |
 | C-c t        | suhas/terminal-toggle             | = C-` (terminal Emacs)                                |
 | C-.          | suhas/terminal-map                | terminal commands (see Terminal)                      |
@@ -45,8 +45,9 @@ the =C-c= alternatives listed next to them.
 | C-c f        | suhas/find-file-everywhere        | file by name in all repos                             |
 | C-c g        | suhas/grep-project                | ripgrep in the project                                |
 | C-x l        | suhas/toggle-speedbar-window-focus| speedbar file tree                                    |
-| M-n          | next-line                         | line down, in every mode and state                    |
-| M-p          | previous-line                     | line up                                               |
+| M-o          | embark-act                        | actions on the thing at point or the candidate        |
+| M-n          | suhas/line-down                   | line down, in every mode and state                    |
+| M-p          | suhas/line-up                     | line up                                               |
 | M-1          | suhas/persp-switch-by-key         | workspace 1 (M-1 .. M-9)                              |
 | C-x +        | balance-windows                   | make windows the same size                            |
 | C-x -        | shrink-window                     | window shorter                                        |
@@ -59,7 +60,9 @@ closes windows; in Vim states it goes to normal state.
 
 =M-n= / =M-p= move lines everywhere (magit, terminals, compilation too)
 except in the minibuffer, where they are history, and while the completion
-popup is open, where they pick candidates. Modes listed in
+popup is open, where they pick candidates. In a terminal they leave insert
+state first, so you can read back while output keeps arriving; =i= types
+again. (Vim keys off: a terminal program gets them.) Modes listed in
 =suhas/m-np-keep-modes= keep their own =M-n= / =M-p=.
 
 Repeating (=repeat-mode=): after some commands the last key repeats them
@@ -107,6 +110,8 @@ or =C-u 5=.
 | SPC v h   | persp-prev                      | previous workspace                            |
 | SPC v b   | persp-switch-to-buffer*         | buffers of this workspace                     |
 | SPC v a   | persp-add-buffer                | pull a buffer into this workspace             |
+| SPC v s   | suhas/workspace-save            | save workspaces (also on exit and when idle)  |
+| SPC v o   | suhas/workspace-restore         | reopen the saved workspaces                   |
 | SPC p p   | suhas/project-switch            | switch project (own workspace)                |
 | SPC p f   | project-find-file               | file in project                               |
 | SPC p b   | project-switch-to-buffer        | buffer of project                             |
@@ -114,6 +119,10 @@ or =C-u 5=.
 | SPC p k   | project-kill-buffers            | kill the project's buffers                    |
 | SPC p r   | project-query-replace-regexp    | replace across the project                    |
 | SPC p n   | suhas/project-mark              | make this folder a project (.project file)    |
+| SPC p c   | project-compile                 | build from the project root                   |
+| SPC p t   | suhas/project-test              | run the tests (command guessed, editable)     |
+| SPC p w   | suhas/agent-task               | agent task: worktree + workspace + terminal   |
+| SPC p W   | suhas/agent-task-remove        | remove this task's worktree (branch stays)   |
 | SPC e n   | flymake-goto-next-error         | next diagnostic                               |
 | SPC e p   | flymake-goto-prev-error         | previous diagnostic                           |
 | SPC e l   | consult-flymake                 | list diagnostics                              |
@@ -127,6 +136,17 @@ or =C-u 5=.
 | SPC g h   | diff-hl-show-hunk               | show this change's diff                       |
 | SPC g x   | diff-hl-revert-hunk             | revert this change                            |
 | SPC g f   | forge-dispatch                  | pull requests / issues                        |
+| SPC g y   | suhas/copy-permalink            | copy a web link to this line / region         |
+| SPC g d   | suhas/agent-review             | everything changed since the task began       |
+| SPC g m n | smerge-next                     | next conflict in this file                    |
+| SPC g m p | smerge-prev                     | previous conflict                             |
+| SPC g m u | smerge-keep-upper               | keep upper (checked-out) side                 |
+| SPC g m l | smerge-keep-lower               | keep lower (merged-in) side                   |
+| SPC g m b | smerge-keep-base                | keep the common ancestor                      |
+| SPC g m a | smerge-keep-all                 | keep both sides                               |
+| SPC g m e | smerge-ediff                    | resolve this file in ediff                    |
+| SPC g m r | smerge-refine                   | highlight word-level differences              |
+| SPC g m f | smerge-vc-next-conflict         | next file with conflicts                      |
 | SPC d d   | dape                            | start debugger                                |
 | SPC d b   | dape-breakpoint-toggle          | breakpoint                                    |
 | SPC d c   | dape-continue                   | continue                                      |
@@ -180,7 +200,7 @@ or =C-u 5=.
 | C-. p | suhas/terminal-set-position  | panel below or right                                 |
 | C-. y | suhas/terminal-send          | paste region (or path:line) into the terminal        |
 | C-. a | suhas/terminal-attention     | jump to the terminal that rang / needs input         |
-| C-. e | suhas/terminal-edit-input    | edit bash's command line in a buffer                 |
+| C-. e | suhas/terminal-edit-input    | edit the input in a buffer (bash, Claude Code)       |
 
 ** While typing in a terminal
 Every key not listed here goes to the program, ESC included.
@@ -202,10 +222,14 @@ Every key not listed here goes to the program, ESC included.
 - Click on the line you are typing: the cursor moves there.
 - Drag with the mouse: selects and copies.
 - Normal state: =p= =P= paste at the cursor, =u= undo, =dd= =dw= =cw= edit
-  the current line. The shell edits one line at a time: =Up=/=Down= are
-  history to it, so cursor moves never cross lines.
-- Multi-line input: bash =C-. e=, Claude Code =Ctrl+G=: the text opens in a
-  buffer. =C-c C-c= (or =:wq=) sends it back, =C-c C-k= aborts.
+  the current line. A shell edits one line at a time: =Up=/=Down= are
+  history to it, so cursor moves never cross lines there.
+- Claude Code's input box: every line is editable with Vim keys (=i= =a=
+  =I= =A= =x= =dd= =dj= =cw= =p= =j= =k= on any line of the box).
+- Claude Code draws inline: the whole conversation is buffer text, so =k=,
+  =gg=, =/= and =SPC s s= reach all of it.
+- Multi-line input: =C-. e= (bash and Claude Code; =Ctrl+G= in Claude Code
+  too): the text opens in a buffer. =C-c C-c= (or =:wq=) sends it back, =C-c C-k= aborts.
 - Files a program opens with =$EDITOR= (=git commit= and the like) open in
   this Emacs, with the same =C-c C-c= / =C-c C-k=.
 
@@ -275,6 +299,8 @@ Every key not listed here goes to the program, ESC included.
 | g u   | evil-downcase              | lowercase + motion (gU upper, g~ toggle)          |
 | >     | evil-shift-right           | indent + motion (>> line; < outdent)              |
 | =     | evil-indent                | re-indent + motion (== line)                      |
+| g c   | suhas/evil-comment         | comment / uncomment + motion: gcc line, gcap      |
+| z a   | evil-toggle-fold           | fold / unfold block (zc zo one, zM zR all)        |
 | q     | evil-record-macro          | record macro into a register (q again to stop)    |
 | @     | evil-execute-macro         | run macro (@@ again)                              |
 | "     | evil-use-register          | next yank/paste uses a register: "ayy "ap         |
@@ -518,6 +544,8 @@ in insert state. Language modes refine a few to their own version (=C-M-a=,
 | M-:     | eval-expression        | evaluate Lisp                             |
 | M-!     | shell-command          | run shell command                         |
 | M-&     | async-shell-command    | run in background                         |
+| C-c @ C-c | hs-toggle-hiding     | fold / unfold block (C-c @ C-t / C-a: all) |
+| M-f / M-b | subword movement     | camelCase parts are words (getUserName: 3) |
 
 =M-x compile= builds (output is coloured, jumps to the first error);
 =M-x recompile= runs it again.
@@ -572,6 +600,8 @@ in insert state. Language modes refine a few to their own version (=C-M-a=,
 | M-DEL | vertico-directory-delete-word | up a directory                           |
 | TAB   | vertico-insert                | put candidate into the prompt            |
 | M-RET | vertico-exit-input            | use exactly what you typed               |
+| M-o   | embark-act                    | actions on this candidate (C-h lists)    |
+| C-c C-e | embark-export               | all candidates to a buffer (grep: e edits) |
 
 Matching (orderless): words separated by spaces, in any order. A word
 ending in =~= matches fuzzily, =!word= excludes, =^word= anchors at the
@@ -648,7 +678,7 @@ RET is always a newline, never "accept".
 | r    | magit-rebase            | rebase menu (r i interactive)               |
 | m    | magit-merge             | merge menu                                  |
 | A    | magit-cherry-pick       | cherry-pick                                 |
-| X    | magit-discard           | discard the change at point (asks first)    |
+| k    | magit-discard           | discard the change at point (asks first)    |
 | t    | magit-tag               | tag menu                                    |
 | g    | magit-refresh           | refresh                                     |
 | n    | magit-section-forward   | next section (p previous)                   |
@@ -701,11 +731,12 @@ Agenda (=SPC o a=): =n= / =p= move, =RET= open, =t= TODO state, =.= today,
 org-roam: =SPC o r ...= (see Leader).
 
 * Other buffers
-Reading buffers (help, Info, =*compilation*=, grep, xref results,
-=*Messages*=, man, apropos, shortdoc) are in Vim motion state: =j= =k= =h=,
-=w= =b=, =/=, =C-d= =C-u= move, nothing edits, =SPC= is the leader. A key
-the buffer defines itself keeps its own meaning (the table below), so =l= is
-"back" in help and Info, and =g= re-runs in compilation and grep.
+Reading buffers (help, Info, =*compilation*=, grep, xref results, occur,
+=*Messages*=, man, woman, apropos, shortdoc, the flymake list, nov EPUBs)
+are in Emacs state with their own keys (the table below): =SPC= / =DEL=
+scroll, =l= is "back" in help and Info, =g= re-runs in compilation and grep.
+The leader there is =C-c SPC=. ibuffer and speedbar are in Emacs state
+too (ibuffer has =SPC= as the leader, like dired and magit).
 
 | Buffer               | Keys                                                  |
 |----------------------+-------------------------------------------------------|
@@ -714,7 +745,7 @@ the buffer defines itself keeps its own meaning (the table below), so =l= is
 | ibuffer (SPC b i)    | m mark, d flag delete, x execute, S save, g refresh, q |
 | xref results         | RET open, n / p next / previous                       |
 | *compilation* / grep | RET open, n / p next / previous error, g re-run       |
-| grep / xref: edit    | e edit the results in place (Vim keys), C-c C-c back  |
+| grep / xref: edit    | e edit the results in place (Emacs keys), C-c C-c back |
 | flymake list         | RET open, q quit                                      |
-| speedbar (C-x l)     | SPC / o expand, n / p move, q close                   |
+| speedbar (C-x l)     | SPC / + / - expand, RET open, n / p move, q close     |
 | ediff                | n / p next / previous diff, a / b take A / B, q quit  |

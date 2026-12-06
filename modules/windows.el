@@ -82,6 +82,13 @@ nil = pass nothing. Auto-detected for a default MSYS2 UCRT64 install.")
       (suhas/windows--prepend-path (expand-file-name "cmd" root)
                                    (expand-file-name "usr/bin" root)
                                    (expand-file-name "mingw64/bin" root))
+      ;; vc, diff-hl and magit call the real git.exe: cmd/git.exe is only a
+      ;; launcher for it, so every call paid for two processes (54 -> 43 ms
+      ;; per call measured; a file open makes about four).
+      (let ((git (expand-file-name "mingw64/bin/git.exe" root)))
+        (when (file-exists-p git)
+          (setq vc-git-program git
+                magit-git-executable git)))
       (when (file-exists-p bash)
         ;; Terminal: Git Bash as a login shell. Emacs starts bash directly,
         ;; so set what Git Bash's own launcher would have set.
@@ -94,6 +101,10 @@ nil = pass nothing. Auto-detected for a default MSYS2 UCRT64 install.")
 
   ;; New files get LF line endings.
   (prefer-coding-system 'utf-8-unix)
+
+  ;; Large fonts with many glyphs (Nerd Fonts, Iosevka): compacting the
+  ;; font cache during GC makes Windows Emacs stutter.
+  (setq inhibit-compacting-font-caches t)
 
   ;; Pipes: the default buffer is tiny, and fd/rg restarted on every
   ;; keystroke pile up. Slow consult's async commands down a little.

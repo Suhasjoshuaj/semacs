@@ -4,7 +4,8 @@
 ;;;   orderless   space-separated words in any order
 ;;;   marginalia  annotations next to candidates
 ;;;   consult     search/navigation commands with live preview
-;;;   corfu       in-buffer completion popup (LSP, words, paths)
+;;;   embark      actions on a candidate or the thing at point; export
+;;;   corfu      in-buffer completion popup (LSP, words, paths)
 ;;;   cape        extra completion sources for corfu
 ;;;
 ;;; None of them load during startup: the UI modes switch on at the first
@@ -38,7 +39,8 @@ without network) is skipped and the built-in completion keeps working."
                   vertico-reverse-mode   ; list above the prompt
                   marginalia-mode
                   global-corfu-mode
-                  corfu-popupinfo-mode))
+                  corfu-popupinfo-mode
+                  minibuffer-depth-indicate-mode))
     (when (fboundp mode)
       (funcall mode 1))))
 (add-hook 'suhas/first-input-hook #'suhas/completion-first-input)
@@ -66,7 +68,18 @@ without network) is skipped and the built-in completion keeps working."
         completion-category-overrides
         '(;; partial-completion as fallback: "us/lo/bin" -> /usr/local/bin
           (file (styles orderless partial-completion))
-          (project-file (styles suhas-fuzzy)))))
+          (project-file (styles suhas-fuzzy))
+          ;; Language-server completion: the server already matched
+          ;; fuzzily ("gtUsr" -> getUser) and ranked; Eglot's own style
+          ;; keeps that list. (Eglot registers this itself, but the nil
+          ;; defaults above would wipe it on a reload.)
+          (eglot-capf (styles eglot--dumb-flex)))))
+
+;; M-x lists only commands that apply to this buffer's modes.
+(setq read-extended-command-predicate #'command-completion-default-include-p
+      ;; A command that asks for input works from inside another prompt
+      ;; (the depth shows as [2] at the prompt).
+      enable-recursive-minibuffers t)
 
 ;;; ============================================================
 ;;; MARGINALIA
@@ -158,6 +171,30 @@ without network) is skipped and the built-in completion keeps working."
           suhas/consult-source-terminal
           consult-source-buffer
           consult-source-hidden-buffer)))
+
+;;; ============================================================
+;;; EMBARK — act on the candidate (or the thing at point)
+;;; ============================================================
+
+;; M-o   on a candidate in any list, or on a file / URL / symbol in a
+;;       buffer: a menu of what can be done with it (open in other window,
+;;       copy, delete, rename, grep there, describe ...). C-h in the menu
+;;       lists every action.
+;; C-c C-e  (in a list) export every candidate to a buffer. From SPC s g
+;;       that is a grep buffer: press e to edit all the matches at once,
+;;       C-c C-c to save them (Emacs 31's grep-edit-mode).
+;; Not C-.: that is the terminal map.
+(use-package embark
+  :bind (("M-o" . embark-act)
+         :map minibuffer-local-map
+         ("C-c C-e" . embark-export))
+  :config
+  ;; Consult's grep / line / location lists export to real grep and
+  ;; occur buffers.
+  (require 'embark-consult nil t))
+
+;; Installed together with embark; loaded by it (above).
+(use-package embark-consult)
 
 ;;; ============================================================
 ;;; CORFU — in-buffer completion popup

@@ -1,17 +1,16 @@
 ;;; buffer-nav.el --- Cycle through file buffers, toggle the last two  -*- lexical-binding: t; -*-
 ;;;
-;;;   C-;  next file/dired buffer  C-'  previous file/dired buffer
-;;;   C-,  jump between the last two buffers of this window
+;;;   C-,  next file/dired buffer  C-'  previous file/dired buffer
+;;;   C-;  jump between the last two buffers of this window
 ;;;   (terminal Emacs: C-c n / C-c p / C-c b; leader: SPC b n / p / b)
 
 (defun suhas/--cycle-buffer-p (buf)
-  "Non-nil if BUF takes part in C-; / C-' cycling: a file or dired buffer
+  "Non-nil if BUF takes part in C-, / C-' cycling: a file or dired buffer
 of this workspace."
   (and (or (buffer-file-name buf)
            (string= (buffer-name buf) "*scratch*")
            (provided-mode-derived-p (buffer-local-value 'major-mode buf)
-                                    'dired-mode
-                                    'magit-mode))
+                                    '(dired-mode magit-mode)))
        (suhas/persp-buffer-p buf)))
 
 (defun suhas/--leave-terminal-panel ()
@@ -34,7 +33,7 @@ editor tabs) and never bounces between two buffers."
           (t (switch-to-buffer (nth (mod (+ pos step) (length ring)) ring))))))
 
 (defun suhas/next-buffer ()
-  "Next file or dired buffer of this workspace (C-;)."
+  "Next file or dired buffer of this workspace (C-,)."
   (interactive)
   (suhas/cycle-buffer 1))
 
@@ -44,7 +43,7 @@ editor tabs) and never bounces between two buffers."
   (suhas/cycle-buffer -1))
 
 (defun suhas/toggle-last-buffer ()
-  "Switch to the buffer this window showed before (C-,).
+  "Switch to the buffer this window showed before (C-;).
 Works after ANY kind of switch (SPC SPC, gd, a project jump), because it
 reads the window's own history instead of remembering a buffer itself."
   (interactive)

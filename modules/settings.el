@@ -89,6 +89,20 @@ searched further, so monorepos are not split.")
 (defvar suhas/project-rescan-interval 30
   "Seconds before SPC p p rescans the repo roots again (0 = every time).")
 
+(defvar suhas/test-command nil
+  "Shell command SPC p t runs from the project root (you confirm it first).
+nil = guess from the project's build files: go.mod, Cargo.toml, pom.xml,
+build.gradle, package.json, pyproject.toml/pytest.ini/setup.py, Makefile.
+Per project, in .dir-locals.el at the repo root:
+  ((nil . ((suhas/test-command . \"make test-unit\"))))")
+;; Safe as a directory-local value for the same reason `compile-command'
+;; is: the command is shown for confirmation before it runs.
+(put 'suhas/test-command 'safe-local-variable #'stringp)
+
+(defvar suhas/workspace-autosave-interval 300
+  "Idle seconds after which the workspaces are saved (SPC v o restores them).
+They are also saved on exit. nil = save on exit only.")
+
 (defvar suhas/org-directory "~/org"
   "Where your org notes, tasks and org-roam notes live.")
 
@@ -133,6 +147,16 @@ Windows sends no pixel data, so windows.el turns it off.")
 (defvar suhas/terminal-width-fraction 0.40
   "Fraction of the frame width the terminal gets when it is on the right.")
 
+(defvar suhas/terminal-agent-inline t
+  "Claude Code in Emacs terminals draws inline instead of full-screen.
+Inline, the whole conversation is buffer text: move through it with Vim
+keys, search it (SPC s s, /), copy from it. Full-screen (nil) keeps only
+the visible screen in the buffer, like vim or less. Terminals outside
+Emacs are not affected; `/tui' inside Claude Code switches one session.")
+
+(defvar suhas/agent-command "claude"
+  "Command SPC p w runs in a new task's terminal. nil = just a shell.")
+
 (defvar suhas/terminal-escape 'terminal
   "Where ESC goes while you type in a terminal.
 `terminal'  always to the program, like any other terminal emulator. This
@@ -164,12 +188,21 @@ C-c C-r changes it for one terminal buffer.")
     (bash-ts-mode       bash)
     (yaml-ts-mode       yaml)
     (toml-ts-mode       toml)
-    (dockerfile-ts-mode dockerfile))
+    (dockerfile-ts-mode dockerfile)
+    (mhtml-ts-mode      html css javascript jsdoc)
+    (cmake-ts-mode      cmake)
+    (lua-ts-mode        lua)
+    (ruby-ts-mode       ruby)
+    (php-ts-mode        php phpdoc html css javascript jsdoc)
+    (csharp-ts-mode     c-sharp)
+    (elixir-ts-mode     elixir heex)
+    (heex-ts-mode       heex elixir))
   "Tree-sitter modes this config uses: (MODE GRAMMAR...).
 A mode is switched on only when ALL its grammars are installed in
 tree-sitter/ (M-x suhas/treesit-install builds them). Until then the
 classic mode is used where Emacs has one (python, js, c, c++, java, sh,
-css, json). Remove an entry to keep the classic mode for that language.")
+css, json, html, lua, ruby, c#). Remove an entry to keep the classic mode
+for that language.")
 
 (defvar suhas/lsp-auto-start t
   "Start a language server automatically when you open a file it handles.
@@ -182,8 +215,9 @@ one yourself with M-x eglot.")
 that touch other files). Set nil in local.el if you trust your servers.")
 
 (defvar suhas/python-lsp-command '("pyright-langserver" "--stdio")
-  "Python language server command. e.g. (\"basedpyright-langserver\" \"--stdio\").
-nil = let Eglot pick the first one it finds (pylsp, basedpyright, pyright, ruff...).")
+  "Python language server command.
+e.g. (\"basedpyright-langserver\" \"--stdio\"). nil = let Eglot pick the
+first one it finds (pylsp, basedpyright, pyright, ruff...).")
 
 (defvar suhas/lsp-server-overrides nil
   "Extra `eglot-server-programs' entries, added in front of the defaults.

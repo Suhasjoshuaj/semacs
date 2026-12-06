@@ -17,11 +17,16 @@
 ;;;
 ;;; EDITING THE COMMAND LINE
 ;;;   - Click on the line you are typing to move the shell's cursor there.
-;;;   - The shell's cursor only moves along its current line: to a shell,
+;;;   - A shell's cursor only moves along its current line: to a shell,
 ;;;     Up/Down mean history, never "the line above".
-;;;   - Long or multi-line input: edit it in a real Emacs buffer. bash:
-;;;     C-. e; Claude Code: Ctrl+G; `git commit' opens one by itself.
+;;;   - Claude Code's input box is different: its lines are editable with
+;;;     Vim keys (i a I A x d c p j k on any line of the box). The cursor is
+;;;     driven there with arrow keys, never past the box.
+;;;   - Long or multi-line input: C-. e edits it in a real Emacs buffer
+;;;     (bash and Claude Code; `git commit' opens one by itself).
 ;;;     Finish with C-c C-c (or :wq), abort with C-c C-k.
+;;;   - Claude Code started here draws inline (`suhas/terminal-agent-inline'):
+;;;     the whole conversation is buffer text, so k / gg / SPC s s reach it.
 ;;;
 ;;; KEYS (C-. works in every state, inside terminals too; SPC t is the same map)
 ;;;   C-`  or C-c t   go to the terminal / hide the panel
@@ -74,11 +79,16 @@
   (evil-define-key* 'insert evil-ghostel-mode-map
     (kbd "C-y") #'ghostel-yank
     (kbd "M-y") #'ghostel-yank-pop)
-  ;; Never move the shell's cursor across lines (see below).
-  (advice-add 'evil-ghostel-goto-input-position :filter-args
-              #'suhas/terminal--same-row)
-  (advice-add 'evil-ghostel-delete-input-region :before
-              #'suhas/terminal--check-delete))
+  ;; A shell's cursor never moves across lines; Claude Code's input box
+  ;; is edited line by line (see below).
+  (advice-add 'evil-ghostel-goto-input-position :around #'suhas/terminal--goto)
+  (advice-add 'evil-ghostel-delete-input-region :around #'suhas/terminal--delete)
+  (advice-add 'evil-ghostel--clamp :around #'suhas/terminal--clamp)
+  (advice-add 'evil-ghostel-next-line :around #'suhas/terminal--next-line)
+  (dolist (cmd '(evil-ghostel-insert evil-ghostel-append))
+    (advice-add cmd :around #'suhas/terminal--box-insert))
+  (advice-add 'evil-ghostel-insert-line :around #'suhas/terminal--box-insert-line)
+  (advice-add 'evil-ghostel-append-line :around #'suhas/terminal--box-append-line))
 
 (defun suhas/terminal-buffer-setup ()
   "Per-terminal-buffer setup."
@@ -89,7 +99,29 @@
               ;; emulator (keys such as M-w belong to the program).
               mouse-drag-copy-region t)
   (when (bound-and-true-p evil-mode)
-    (evil-ghostel-mode 1)))
+    (evil-ghostel-mode 1))
+  (unless suhas/terminal--preloaded
+    (setq suhas/terminal--preloaded t)
+    (run-with-timer 3 nil #'suhas/terminal--preload-editors)))
+
+;; C-. e opens the command line in Emacs: Claude Code's as Markdown, bash's
+;; as a shell script. Loading those modes on that first C-. e took 0.2-0.7 s;
+;; they are loaded beforehand instead, one at a time, only while you are
+;; idle (and never at startup).
+(defvar suhas/terminal--preloaded nil
+  "Non-nil once the editor modes for C-. e have been scheduled to load.")
+
+(defun suhas/terminal--preload-editors ()
+  "Load the next mode C-. e will need, while Emacs is idle."
+  (when-let* ((lib (seq-find (lambda (lib) (not (featurep lib)))
+                             '(markdown-mode sh-script))))
+    (if (and (current-idle-time)
+             (time-less-p 1 (current-idle-time)))
+        (with-demoted-errors "semacs preload: %S"
+          (let ((inhibit-message t)) (require lib)))
+      ;; You are typing: try again a little later.
+      nil)
+    (run-with-timer 2 nil #'suhas/terminal--preload-editors)))
 
 ;;; ============================================================
 ;;; CURSOR FIXES — the shell owns its cursor
@@ -98,23 +130,210 @@
 ;; evil-ghostel moves the shell's cursor to point by sending arrow keys.
 ;; Left/Right are safe; Up/Down are not: to bash (readline) they mean
 ;; "previous/next command", so a paste on an earlier line of a multi-line
-;; command recalled history and landed after it.
+;; command recalled history and landed after it. Outside Claude Code's
+;; input box, a move stays on the cursor's row.
+;;
+;; Claude Code's input box (between two ──── rules, every row starting
+;; with a 2-column prompt: "> " then "  ") is a real multi-line editor:
+;; Up/Down move between its lines, and only past its first line do they
+;; mean history. So inside the box the cursor may change rows. Claude
+;; Code wraps long lines itself, so a row break may or may not be a
+;; newline: every move and delete is checked against where the cursor
+;; really is, never trusted to a character count.
 
-(defun suhas/terminal--same-row (args)
-  "Keep a cursor move on the shell cursor's row (`:filter-args' advice).
-A target on another row becomes the shell cursor itself: a paste or
-insert happens where the shell's cursor is."
-  (let ((pos (car args)))
-    (if (or (null ghostel--cursor-char-pos)
-            (ghostel-point-on-cursor-row-p pos))
-        args
-      (cons ghostel--cursor-char-pos (cdr args)))))
+(defun suhas/terminal--claude-p ()
+  "Non-nil while Claude Code runs in this terminal (it reports itself)."
+  (seq-some (lambda (record) (equal (plist-get (cdr record) :app) "claude-code"))
+            ghostel-program-status))
 
-(defun suhas/terminal--check-delete (beg end)
-  "Refuse to delete input across lines; the shell cannot do it safely."
-  (unless (and (ghostel-point-on-cursor-row-p beg)
-               (ghostel-point-on-cursor-row-p (max beg (1- end))))
-    (user-error "The shell edits one line at a time: C-. e edits the input in a buffer")))
+(defconst suhas/terminal--rule-regexp "^─\\{8,\\}"
+  "A horizontal rule: the top or bottom edge of Claude Code's input box.")
+
+(defun suhas/terminal--agent-box ()
+  "Claude Code's input box around the terminal cursor, or nil.
+A cons of the line starts of its first and last row."
+  (when (and ghostel--cursor-char-pos (suhas/terminal--claude-p))
+    (save-excursion
+      (goto-char ghostel--cursor-char-pos)
+      (let ((first (save-excursion
+                     (when (re-search-backward suhas/terminal--rule-regexp
+                                               (max (point-min) (- (point) 20000)) t)
+                       (line-beginning-position 2))))
+            (last (save-excursion
+                    (forward-line 1)
+                    (when (re-search-forward suhas/terminal--rule-regexp
+                                             (min (point-max) (+ (point) 20000)) t)
+                      (line-beginning-position 0)))))
+        (when (and first last (<= first last)
+                   (<= first ghostel--cursor-char-pos))
+          (cons first last))))))
+
+(defun suhas/terminal--in-box-p (box pos)
+  "Non-nil if POS is on a row of BOX."
+  (and box
+       (<= (car box)
+           (save-excursion (goto-char pos) (line-beginning-position))
+           (cdr box))))
+
+(defun suhas/terminal--box-clamp (pos)
+  "POS kept between the row's 2-column prompt and the end of its text."
+  (save-excursion
+    (goto-char pos)
+    (let* ((bol (line-beginning-position))
+           (text-start (min (line-end-position) (+ bol 2)))
+           (text-end (progn (end-of-line)
+                            (skip-chars-backward " " text-start)
+                            (point))))
+      (max text-start (min pos text-end)))))
+
+(defun suhas/terminal--cursor-column ()
+  "Buffer column of the terminal cursor."
+  (save-excursion (goto-char ghostel--cursor-char-pos) (current-column)))
+
+(defun suhas/terminal--box-goto (pos)
+  "Drive Claude Code's cursor to POS (inside its input box); return POS.
+Rows first, re-checked after each batch of keys, then columns."
+  (let* ((pos (suhas/terminal--box-clamp pos))
+         (row (ghostel--viewport-row-at pos))
+         (col (save-excursion (goto-char pos) (current-column))))
+    ;; Up/Down: one batch, then single steps while they still make progress.
+    (let ((tries 0) (last-row nil))
+      (while (and row (/= row (cdr ghostel--cursor-pos))
+                  (not (eql last-row (cdr ghostel--cursor-pos)))
+                  (< tries 4))
+        (setq last-row (cdr ghostel--cursor-pos))
+        (let ((dy (- row last-row)))
+          (dotimes (_ (if (zerop tries) (abs dy) 1))
+            (ghostel--send-encoded (if (> dy 0) "down" "up") "")))
+        (evil-ghostel--sync-render)
+        (cl-incf tries)))
+    ;; Left/Right on the row the cursor reached.
+    (let ((dx (- col (suhas/terminal--cursor-column))))
+      (unless (zerop dx)
+        (dotimes (_ (abs dx))
+          (ghostel--send-encoded (if (> dx 0) "right" "left") ""))
+        (evil-ghostel--sync-render)))
+    (goto-char pos)))
+
+(defun suhas/terminal--goto (fn pos &rest args)
+  "Around `evil-ghostel-goto-input-position': rows only inside Claude's box.
+Elsewhere a target on another row becomes the shell cursor itself, so a
+paste or insert happens where the shell's cursor is."
+  (let ((box (suhas/terminal--agent-box)))
+    (cond
+     ((and box (suhas/terminal--in-box-p box pos))
+      (let ((pos (suhas/terminal--box-clamp pos)))
+        (if (ghostel-point-on-cursor-row-p pos)
+            (apply fn pos args)
+          (suhas/terminal--box-goto pos)
+          t)))
+     ((or (null ghostel--cursor-char-pos) (ghostel-point-on-cursor-row-p pos))
+      (apply fn pos args))
+     (t (apply fn ghostel--cursor-char-pos args)))))
+
+(defun suhas/terminal--clamp (fn beg end)
+  "Around `evil-ghostel--clamp': a range in Claude's box may span its rows."
+  (let ((box (suhas/terminal--agent-box)))
+    (if (and box beg end
+             (suhas/terminal--in-box-p box beg)
+             (not (and (ghostel-point-on-cursor-row-p beg)
+                       (ghostel-point-on-cursor-row-p (max beg (1- end))))))
+        (let* ((last-end (save-excursion (goto-char (cdr box))
+                                         (suhas/terminal--box-clamp (line-end-position))))
+               (b (suhas/terminal--box-clamp beg))
+               (e (if (suhas/terminal--in-box-p box end)
+                      (suhas/terminal--box-clamp end)
+                    last-end)))
+          (cons b (max b e)))
+      (funcall fn beg end))))
+
+(defun suhas/terminal--box-delete (beg end)
+  "Delete BEG..END of Claude's input box with backspaces; return the count.
+Sends the characters that are certainly there, then one at a time until
+the cursor stands at BEG (a wrapped row break holds no character, a
+newline does)."
+  (let* ((beg (suhas/terminal--box-clamp beg))
+         (target (cons (save-excursion (goto-char beg) (current-column))
+                       (ghostel--viewport-row-at beg)))
+         (known 0))
+    ;; Visible characters of each row, without the 2-column prompts.
+    (save-excursion
+      (goto-char beg)
+      (while (< (point) end)
+        (let ((stop (min end (suhas/terminal--box-clamp (line-end-position)))))
+          (cl-incf known (max 0 (- stop (point))))
+          (forward-line 1)
+          (goto-char (suhas/terminal--box-clamp (point))))))
+    (suhas/terminal--box-goto end)
+    (dotimes (_ known) (ghostel--send-encoded "backspace" ""))
+    (evil-ghostel--sync-render)
+    (let ((extra 0))
+      ;; Only while the cursor is still AFTER the start of the range.
+      (while (and (let ((row (cdr ghostel--cursor-pos)))
+                    (or (> row (cdr target))
+                        (and (= row (cdr target))
+                             (> (suhas/terminal--cursor-column) (car target)))))
+                  (< extra 50))
+        (ghostel--send-encoded "backspace" "")
+        (evil-ghostel--sync-render)
+        (cl-incf extra))
+      (goto-char beg)
+      (+ known extra))))
+
+(defun suhas/terminal--delete (fn beg end)
+  "Around `evil-ghostel-delete-input-region'.
+Within Claude's box any range; elsewhere one row only (the shell cannot
+delete across lines safely)."
+  (let ((one-row (and (ghostel-point-on-cursor-row-p beg)
+                      (ghostel-point-on-cursor-row-p (max beg (1- end)))))
+        (box (suhas/terminal--agent-box)))
+    (cond
+     ((and box (suhas/terminal--in-box-p box beg) (not one-row))
+      (suhas/terminal--box-delete beg end))
+     (one-row (funcall fn beg end))
+     (t (user-error "The shell edits one line at a time: C-. e edits the input in a buffer")))))
+
+(defun suhas/terminal--box-row-p ()
+  "Non-nil if point is on a row of Claude's input box (and that box exists)."
+  (when-let* (((evil-ghostel--prompt-active-p))
+              (box (suhas/terminal--agent-box)))
+    (suhas/terminal--in-box-p box (point))))
+
+(defun suhas/terminal--box-insert (fn &rest args)
+  "Around `evil-ghostel-insert' / `-append': i / a on any line of the box.
+The cursor is moved to point's row first; FN then works on that row."
+  (when (and (suhas/terminal--box-row-p)
+             (not (ghostel-point-on-cursor-row-p)))
+    (suhas/terminal--box-goto (point)))
+  (apply fn args))
+
+(defun suhas/terminal--box-insert-line (fn &rest args)
+  "Around `evil-ghostel-insert-line': I at the start of point's box line."
+  (if (suhas/terminal--box-row-p)
+      (progn (suhas/terminal--box-goto (line-beginning-position))
+             (evil-insert-state 1))
+    (apply fn args)))
+
+(defun suhas/terminal--box-append-line (fn &rest args)
+  "Around `evil-ghostel-append-line': A at the end of point's box line."
+  (if (suhas/terminal--box-row-p)
+      (progn (suhas/terminal--box-goto (line-end-position))
+             (evil-insert-state 1))
+    (apply fn args)))
+
+(defun suhas/terminal--next-line (fn &rest args)
+  "Around `evil-ghostel-next-line': j may go down to the box's last line.
+evil-ghostel stops j at the cursor's row, which is right for a shell."
+  (let ((box (and (evil-ghostel--prompt-active-p) (suhas/terminal--agent-box))))
+    (if (suhas/terminal--in-box-p box (point))
+        (let ((col (current-column)))
+          (condition-case nil
+              (evil-next-line (car args))
+            ((beginning-of-buffer end-of-buffer) nil))
+          (when (> (line-beginning-position) (cdr box))
+            (goto-char (cdr box))
+            (move-to-column col)))
+      (apply fn args))))
 
 (defun suhas/terminal-click (fn event &rest args)
   "Around `ghostel-mouse-release-or-set-point': click to move the shell cursor.
@@ -387,7 +606,8 @@ Starts the Emacs server (once, under a name only this Emacs uses), so
 programs in the terminal open files in THIS Emacs: EDITOR and VISUAL
 point at emacsclient."
   (require 'server)
-  (let ((env nil)
+  (let ((env (and suhas/terminal-agent-inline
+                  (list "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1")))
         (editor (suhas/terminal--editor)))
     (when editor
       (unless (process-live-p server-process)
@@ -440,9 +660,12 @@ point at emacsclient."
 (add-hook 'server-done-hook #'suhas/terminal--edit-return)
 
 (defun suhas/terminal-edit-input ()
-  "C-. e -- edit the shell's current command line in an Emacs buffer.
-Sends bash's edit-and-execute key (C-x C-e). The shell runs the command
-when you finish (C-c C-c), like bash does. In Claude Code use Ctrl+G."
+  "C-. e -- edit the current input in an Emacs buffer.
+Sends C-x C-e, the edit-in-editor key of bash and of Claude Code. bash
+runs the command when you finish (C-c C-c); Claude Code puts the text
+back in its input box. The program writes the text to a temp file and
+deletes it afterwards; Emacs never backs it up, never starts a language
+server for it, and has its mode loaded already (see above)."
   (interactive)
   (let ((term (or (suhas/terminal--target)
                   (user-error "No terminal in this workspace"))))

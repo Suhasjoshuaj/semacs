@@ -49,13 +49,60 @@
   ;; with a package.json) those would split one repo into many projects.
   (project-vc-extra-root-markers '(".project"))
   ;; After switching, go straight to the file list (no command menu).
-  (project-switch-commands #'project-find-file))
+  (project-switch-commands #'project-find-file)
+  ;; One compilation buffer per project (*SERVICE-compilation*): building
+  ;; one service never replaces another one's output.
+  (project-compilation-buffer-name-function #'project-prefixed-buffer-name))
+
+;; M-? fallbacks and project-find-regexp search with ripgrep when present.
+(defun suhas/--xref-use-ripgrep ()
+  "Make xref search with ripgrep when it is installed."
+  (when (executable-find "rg")
+    (setq xref-search-program 'ripgrep)))
+(with-eval-after-load 'xref
+  (suhas/--xref-use-ripgrep))
+
+;;; ============================================================
+;;; BUILD AND TEST — from the project root
+;;; ============================================================
+
+(defun suhas/--guess-test-command (root)
+  "A test command for the project at ROOT, from its build files, or nil."
+  (let ((has (lambda (file) (file-exists-p (expand-file-name file root)))))
+    (cond
+     ((funcall has "go.mod") "go test ./...")
+     ((funcall has "Cargo.toml") "cargo test")
+     ((funcall has "mvnw") "./mvnw test")
+     ((funcall has "pom.xml") "mvn test")
+     ((funcall has "gradlew") "./gradlew test")
+     ((or (funcall has "build.gradle") (funcall has "build.gradle.kts")) "gradle test")
+     ((funcall has "pnpm-lock.yaml") "pnpm test")
+     ((funcall has "yarn.lock") "yarn test")
+     ((funcall has "package.json") "npm test")
+     ((seq-some has '("pyproject.toml" "pytest.ini" "setup.py" "tox.ini")) "pytest")
+     ((funcall has "Makefile") "make test"))))
+
+(defun suhas/project-test ()
+  "Run the project's tests from its root (SPC p t).
+The command is `suhas/test-command' (settable per project in
+.dir-locals.el) or a guess from the build files; you confirm or edit it
+first. Output goes to the project's own compilation buffer."
+  (interactive)
+  (let* ((pr (or (project-current) (user-error "Not in a project")))
+         (default-directory (project-root pr))
+         (command (read-shell-command
+                   "Test command: "
+                   (or suhas/test-command
+                       (suhas/--guess-test-command default-directory))
+                   'compile-history))
+         (compilation-buffer-name-function #'project-prefixed-buffer-name))
+    (compile command)))
 
 (defvar suhas/--last-project-scan 0
   "`float-time' of the last repo-root scan (throttles `suhas/project-rescan').")
 
 (defun suhas/--project-root-p (dir)
-  "Non-nil if DIR itself is a project root (has .git, a file or a folder, or .project)."
+  "Non-nil if DIR is a project root: it has .git (file or folder) or .project."
   (or (file-exists-p (expand-file-name ".git" dir))
       (file-exists-p (expand-file-name ".project" dir))))
 
@@ -179,8 +226,9 @@ Returns the number of newly registered projects."
   ;; Never stat remote (TRAMP) files while cleaning the list: an unreachable
   ;; host would freeze Emacs. Remote files are not remembered.
   (recentf-auto-cleanup 'never)
-  (recentf-exclude '("/tmp/" "\\`/[a-z]+:" "\\.elc\\'" "\\.git/" "/node_modules/"
-                     "/elpa/" "/eln-cache/" "/backups/" "/auto-saves/"))
+  (recentf-exclude `("/tmp/" "\\`/[a-z]+:" "\\.elc\\'" "\\.git/" "/node_modules/"
+                     "/elpa/" "/eln-cache/" "/backups/" "/auto-saves/"
+                     ,#'suhas/--temp-file-p))
   :config
   ;; Normally the list is written only on a clean exit; a crash lost it.
   (when (timerp suhas/recentf-timer)
@@ -248,11 +296,9 @@ Returns the number of newly registered projects."
   (interactive)
   (speedbar-window--close))
 
-(defun suhas/speedbar-mouse-fix ()
-  "mouse-1 was translated to mouse-2 (follow-link), which fell through to
-Evil's global mouse-2 = paste-primary-selection binding."
-  (setq-local mouse-1-click-follows-link nil))
-
+;; Emacs state with speedbar's own keys (evil.el): SPC / + / - expand and
+;; collapse, RET opens, n / p move, q closes the window (speedbar's own q
+;; only closes a speedbar FRAME).
 (use-package speedbar
   :ensure nil
   :bind (("C-x l" . suhas/toggle-speedbar-window-focus))
@@ -264,7 +310,8 @@ Evil's global mouse-2 = paste-primary-selection binding."
         speedbar-show-unknown-files t
         ;; Stop hiding dotfiles/dot-directories
         speedbar-directory-unshown-regexp "\\`\\'")
-  (add-hook 'speedbar-mode-hook #'suhas/speedbar-mouse-fix)
+  (dolist (map (list speedbar-mode-map speedbar-file-key-map))
+    (keymap-set map "q" #'suhas/speedbar-close))
   ;; Open files in the real edit window instead of speedbar's own pane.
   (advice-add 'speedbar-edit-line :around #'suhas/speedbar-visit-in-place))
 

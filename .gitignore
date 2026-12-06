@@ -5,6 +5,7 @@ backups/
 locks/
 eln-cache/
 elpa/
+server/
 
 # Package management (package.el -> elpa/ above) and package state
 tree-sitter/
@@ -29,9 +30,11 @@ fd/
 
 # Recent files list
 .recentf
+recentf.eld
 
 # Placeholder files
 *~
+places.eld
 
 # Backup files (Emacs default)
 \#*\#
@@ -77,3 +80,5 @@ env-cache.el
 package-quickstart.el
 package-quickstart.elc
 ghostel/
+
+# Agent MD files

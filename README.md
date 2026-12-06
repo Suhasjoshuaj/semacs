@@ -17,23 +17,43 @@ Not tested: native compilation.
 
 ## Quick start
 
-1. Put this folder at `~/.config/emacs` (back up an old one first).
-2. Install the tools:
-   ```bash
-   sudo pacman -S fd ripgrep            # Arch
-   sudo apt install fd-find ripgrep     # Debian/Ubuntu (binary is fdfind; handled)
-   scoop install fd ripgrep             # Windows
+1. Put this folder at `~/.config/emacs` (Linux) or `~/.emacs.d` (back up an
+   old one first).
+2. Run the installer from that folder. It installs everything the config
+   uses, then the Emacs packages, the terminal's native module and the
+   tree-sitter grammars, and ends with the `SPC c h` health report:
    ```
-3. Start Emacs. The first start downloads packages (a few minutes). Without
-   network it gives up after one attempt and still starts; restart later.
+   bash install.sh          # Linux (apt, dnf or pacman; asks for sudo)
+   install.cmd              # Windows (double-click works too; not as admin)
+   ```
+   Safe to run again: it skips whatever is present. Options:
+   `--skip=rust,java` / `-Skip rust,java` leaves groups out (python, go,
+   rust, java, cpp, fonts, extras); `--config-only` / `-ConfigOnly` does
+   only the Emacs side; `--dry-run` / `-DryRun` shows what it would do.
+   On Linux it checks for Emacs 31.1+ but does not install it.
+3. Log out and in (Linux) or open a new terminal (Windows) for the PATH
+   changes, then start Emacs.
 4. `SPC c o` creates `local.el`, the one place for machine-specific settings:
    ```elisp
    (setq suhas/repo-root-candidates '("~/work" "~/code"))
    ```
-5. `SPC c g` builds the tree-sitter grammars (needs `git` and a C compiler).
-6. `SPC t t` (or `` C-` ``): the first time, ghostel offers to download its
-   native module. Answer `d`.
-7. `SPC c h` until nothing important says `[FAIL]`.
+
+| Installed | Linux | Windows |
+|---|---|---|
+| git, ripgrep, fd, C compiler | distro packages | Git for Windows (winget), Scoop, MSYS2 gcc if none |
+| Node.js 20+ | official build in `~/.local` if the distro's is older | Scoop |
+| TS/JS, YAML, Bash, JSON/CSS, Dockerfile, TOML servers, prettier | npm (no sudo) | npm |
+| Python: pyright, black | npm, pipx | npm, pipx |
+| Go 1.24+, gopls, delve | official build in `~/.local/go` if older | Scoop, `go install` |
+| Rust: rust-analyzer, rustfmt | rustup | rustup (GNU toolchain: no Visual Studio needed) |
+| Java: JDK 21, jdtls | distro JDK, jdtls in `~/.local/share` | Temurin 21 (Scoop), jdtls in `%LOCALAPPDATA%` |
+| C/C++: clangd, clang-format | distro packages | MSYS2 if missing |
+| direnv, aspell, graphviz, shfmt | distro packages | Scoop |
+| Iosevka Nerd Font | `~/.local/share/fonts` | Scoop (nerd-fonts) |
+
+Manual route instead: install `git`, `rg`, `fd` and a C compiler, start
+Emacs (the first start downloads packages), `SPC c g` builds the grammars,
+the first `SPC t t` offers the terminal module, `SPC c h` lists the rest.
 
 ---
 
@@ -48,15 +68,15 @@ modules/
   settings.el        every knob and its default
   windows.el         ALL Windows-specific code (loaded on Windows only)
   core.el            packages, defaults, the leader keymap, shared helpers
-  ui.el              theme, font, modeline (no UI packages)
-  completion.el      vertico, orderless, marginalia, consult, corfu, cape
+  ui.el              theme, font, modeline (only package: gruber-darker theme)
+  completion.el      vertico, orderless, marginalia, consult, embark, corfu, cape
   search.el          projects, find-anywhere, grep, recent files, speedbar
   evil.el            Vim layer, general key bindings
   window-mgmt.el     workspaces (perspective)
   buffer-nav.el      buffer cycling and toggle
   terminal.el        ghostel terminal panel
-  lsp.el             eglot, flymake
-  langs.el           tree-sitter modes, per-language settings
+  lsp.el             eglot, flymake, yasnippet (server snippets)
+  langs.el           tree-sitter modes, folding, dtrt-indent, per-language settings
   formatter.el       SPC e f, opt-in format on save
   devtools.el        editorconfig, direnv, spellcheck, debugger
   remote.el          TRAMP
@@ -102,8 +122,8 @@ probed as a version control system.
 **Every key, stock Emacs and Vim included, is in `KEYS.org` (`SPC c k`).**
 The essentials:
 
-`SPC` is the leader in normal/visual state and in reading buffers, and also
-in dired and magit buffers. **`C-c SPC` is the same leader everywhere else**
+`SPC` is the leader in normal/visual state, and also in dired and magit
+buffers. **`C-c SPC` is the same leader everywhere else**
 (insert state, the terminal, Vim mode off). Press it and wait: which-key
 lists what follows.
 
@@ -111,17 +131,17 @@ lists what follows.
 types with Emacs keys (`C-a` `C-e` line start/end, `C-k` kill, `C-y` paste,
 `M-f` `M-b` words) but is still Vim's insert state: `.` repeats it, counts
 work (`3ihello`), one `u` undoes it, `ESC` goes back. Reading buffers (help,
-Info, compilation, grep, xref results, `*Messages*`, man) are in motion
-state: `hjkl` and the usual motions move, and a key the buffer defines itself
-keeps its meaning (`q` quit, `RET` follow, `n`/`p`, `g` re-run, Info's
-`l`/`u`). dired, magit and the agenda keep their Emacs keys, with `SPC` as
-the leader. The terminal sends every key to the program (see Terminal).
+Info, compilation, grep, xref results, occur, `*Messages*`, man, the flymake
+list, nov EPUBs) are in Emacs state with their own keys (`q` quit, `RET`
+follow, `SPC` scroll, `n`/`p`, `g` re-run, Info's `l`/`u`); the leader there
+is `C-c SPC`. dired, magit and the agenda keep their Emacs keys, with `SPC`
+as the leader. The terminal sends every key to the program (see Terminal).
 
 | Key | Action |
 |---|---|
 | `C-c ESC` / `C-x ESC` | Vim normal state from anywhere, also from a terminal's insert state |
 | `C-c o` / `C-x o` | next window |
-| `M-n` / `M-p` | line down / up everywhere (minibuffer: history; completion popup: candidates) |
+| `M-n` / `M-p` | line down / up everywhere (minibuffer: history; completion popup: candidates; terminal: leaves insert state first) |
 | `C-.` | terminal commands (see Terminal) |
 
 ### Files, buffers, search
@@ -131,8 +151,8 @@ the leader. The terminal sends every key to the program (see Terminal).
 | `SPC f f` / `f s` / `f r` / `f d` | find file / save / recent / dired |
 | `SPC f y` | copy `path:line` of point (or `path:from-to` of the region) |
 | `SPC k` | kill buffer |
-| `C-;` / `C-'` | next / previous file or dired buffer of this workspace (stable order, like tabs) |
-| `C-,` | the buffer this window showed before |
+| `C-,` / `C-'` | next / previous file or dired buffer of this workspace (stable order, like tabs) |
+| `C-;` | the buffer this window showed before |
 | `C-c n` / `p` / `b` | the same three in terminal Emacs |
 | `SPC s s` / `s i` | search this buffer / symbols in this file |
 | `SPC s g` / `s G` | ripgrep in the project / in all repos |
@@ -148,9 +168,11 @@ automatically.
 |---|---|
 | `SPC p p` | switch project (opens its own workspace) |
 | `SPC p f` / `p b` / `p d` / `p k` / `p r` | file / buffer / dired / kill buffers / query-replace in project |
+| `SPC p c` / `p t` | build / run the tests from the project root (test command guessed from the build files, editable; per project: `suhas/test-command` in .dir-locals.el) |
 | `SPC v n` / `v k` / `v r` | switch-or-create / kill / rename workspace |
 | `SPC v l` / `v h` / `M-1`..`M-9` | next / previous / by number (creation order) |
 | `SPC v b` / `v a` | buffers of this workspace / pull a buffer in |
+| `SPC v s` / `v o` | save / restore all workspaces (also saved on exit and when idle) |
 
 ### Windows
 `SPC w h/j/k/l` move, `w s` / `w v` split, `w q` close, `w o` only this,
@@ -173,9 +195,11 @@ existing window instead of splitting again.
 | `SPC g s` / `g l` / `g b` / `g r` | status / log / blame / all repos |
 | `]c` / `[c` | next / previous changed hunk |
 | `SPC g h` / `g x` | show hunk diff / revert hunk |
-| `SPC g f` / `N` | forge (PRs, issues; needs a token, see `modules/forge.el`). Loads on first use |
+| `SPC g f` / `N` | forge (PRs, issues; needs a token in `~/.authinfo.gpg`, see `modules/forge.el`). Loads on first use |
+| `SPC g y` | copy a GitHub / GitLab / Bitbucket link to this line or region |
+| `SPC g m ...` | merge conflicts: `n`/`p` next/previous, `u`/`l` keep upper/lower, `a` both, `e` ediff, `f` next conflicted file |
 
-Magit buffers use magit's own keys (`s` stage, `u` unstage, `X` discard,
+Magit buffers use magit's own keys (`s` stage, `u` unstage, `k` discard,
 `c c` commit, `P` push, `F` pull, `q` quit and restore the layout, `?` for
 everything). `k` does nothing there, so a Vim-habit `k` never discards.
 In the commit message buffer `:wq` commits and `:q` aborts.
@@ -220,7 +244,7 @@ terminal Emacs: `C-c SPC t`):
 | `C-. p` | panel below or right |
 | `C-. y` | paste the region (or `path:line`) into the terminal and go there |
 | `C-. a` | jump to the terminal that asked for attention |
-| `C-. e` | edit bash's command line in a buffer |
+| `C-. e` | edit the input in a buffer (bash, Claude Code) |
 
 Inside the terminal **every key goes to the program, ESC included**, as in
 any terminal emulator. So Claude Code, other coding agents, vim, lazygit and
@@ -238,11 +262,13 @@ the rest work without special handling.
 | `M-1`..`M-9` | switch workspace |
 | `C-c C-r` | change where ESC goes in this one terminal |
 
-**Editing what you type.** The shell owns its command line and edits one
-line at a time: to it, Up/Down mean history. So the cursor never moves across
-lines (that is what used to drop pastes into a history entry). For long or
-multi-line input, edit it in a real buffer: `C-. e` in bash, `Ctrl+G` in
-Claude Code. `C-c C-c` (or `:wq`) sends it back, `C-c C-k` aborts. Anything a
+**Editing what you type.** A shell owns its command line and edits one
+line at a time: to it, Up/Down mean history. So at a shell prompt the cursor
+never moves across lines (that is what used to drop pastes into a history
+entry). Claude Code's input box is a real multi-line editor, and there every
+line is editable with Vim keys (`i` `a` `I` `A` `x` `dd` `dj` `p` on any line);
+the cursor is driven there and never leaves the box. For long input, edit it
+in a real buffer: `C-. e` (bash and Claude Code). `C-c C-c` (or `:wq`) sends it back, `C-c C-k` aborts. Anything a
 program opens with `$EDITOR` (`git commit` and the like) opens in this Emacs
 the same way.
 
@@ -267,15 +293,30 @@ Nothing is specific to one agent; it is the terminal plus a few editor habits:
 - Know when it needs you: a bell from a terminal you are not looking at shows
   a message, and programs that report their status (blocked, done, failed)
   show an indicator in the modeline. `C-. a` jumps there.
-- Long prompts: `Ctrl+G` opens Claude Code's input in an Emacs buffer.
-- Several agents at once: one workspace per git worktree (`SPC p p` on each).
+- Claude Code started from these terminals draws **inline**
+  (`suhas/terminal-agent-inline`): the whole conversation is buffer text, so
+  `k`, `gg`, `/`, `SPC s s` and copying reach all of it. `/tui fullscreen`
+  inside Claude Code switches one session back.
+- Long prompts: `C-. e` (or `Ctrl+G`) opens Claude Code's input in an Emacs
+  buffer.
+- Several agents at once: `SPC p w` starts a task: a branch and a git worktree
+  beside the repo (`REPO.worktrees/TASK`), its own workspace, and a terminal
+  there running `claude` (`suhas/agent-command`). Agents never touch each
+  other's files. `SPC g d` reviews everything the task changed (commits and
+  uncommitted edits) in one magit diff; `SPC p W` removes the worktree when
+  you are done (the branch stays, to merge).
 
 ---
 
 ## Languages
 
-Tree-sitter modes for Python, JS, TS, TSX, JSON, CSS, C, C++, Java, Rust, Go,
-Bash, YAML, TOML and Dockerfile; markdown-mode for Markdown. LSP through
+Tree-sitter modes for Python, JS, TS, TSX, JSON, CSS, HTML, C, C++, CMake, Java,
+C#, Rust, Go, Bash, Lua, Ruby, PHP, Elixir, YAML, TOML and Dockerfile;
+markdown-mode for Markdown. In every language: folding (`za`, `zM`, `zR`),
+`gc` to comment, camelCase-aware word movement, and the file's own
+indentation kept when the project has no `.editorconfig` (dtrt-indent).
+Language-server completions fill in function arguments as placeholders
+(yasnippet; `TAB` jumps to the next one). LSP through
 Eglot, which already knows each language's usual server: install the server
 and it starts when you open a file (local files only; it never complains
 more than once per language when a server is missing).
@@ -300,9 +341,9 @@ latest" grammar is how this goes wrong. This config:
 - switches a tree-sitter mode on **only when its grammar file exists**, so
   the worst case is the classic mode, never a broken buffer.
 
-`SPC c h` prints the ABI range your Emacs loads and each grammar's ABI. All 17
+`SPC c h` prints the ABI range your Emacs loads and each grammar's ABI. All the
 grammars were built and loaded this way against an old library (ABI 13-14).
-Go, Rust, TypeScript, YAML, TOML and Dockerfile have no classic mode in
+Go, Rust, TypeScript, YAML, TOML, Dockerfile, CMake, PHP and Elixir have no classic mode in
 Emacs: until their grammar is built those files open as plain text, with a
 hint. To keep the classic mode for a language, remove its entry from
 `suhas/treesit-modes` in `local.el`.
@@ -363,4 +404,4 @@ against your snapshot.
 
 ---
 
-**Version 4.1** (November 2026) · Emacs 31.1+
+**Version 4.1** (December 2026) · Emacs 31.1+

@@ -17,17 +17,35 @@
 
 ;; Each buffer gets the environment of its own directory: the language
 ;; server finds the project's virtualenv, `node' is the project's version.
-(when (executable-find "direnv")
-  (use-package envrc
-    :hook (after-init . envrc-global-mode)))
+;; Switched on at the first keypress (a PATH search costs ~5 ms on
+;; Windows); language servers start after that command, so they still see
+;; the project's environment.
+(declare-function envrc-global-mode "envrc")
+(defun suhas/--envrc-first-input ()
+  "Turn on direnv support when direnv is installed."
+  (when (executable-find "direnv")
+    (use-package envrc
+      :demand t
+      :config (envrc-global-mode 1))))
+(add-hook 'suhas/first-input-hook #'suhas/--envrc-first-input)
 
 ;;; ------------------------------------------------------------
 ;;; Spellcheck -- prose only, never code
 ;;; ------------------------------------------------------------
 
-(when (seq-some #'executable-find '("aspell" "hunspell" "ispell"))
-  (dolist (hook '(git-commit-setup-hook markdown-mode-hook org-mode-hook))
-    (add-hook hook #'flyspell-mode)))
+(defvar suhas--spell-checker 'unknown
+  "The spell checker program found, nil if none; looked up on first use.")
+
+(defun suhas/--prose-spellcheck ()
+  "Spell-check this prose buffer when aspell, hunspell or ispell is installed."
+  (when (eq suhas--spell-checker 'unknown)
+    (setq suhas--spell-checker
+          (seq-some #'executable-find '("aspell" "hunspell" "ispell"))))
+  (when suhas--spell-checker
+    (flyspell-mode 1)))
+
+(dolist (hook '(git-commit-setup-hook markdown-mode-hook org-mode-hook))
+  (add-hook hook #'suhas/--prose-spellcheck))
 
 ;;; ------------------------------------------------------------
 ;;; Debugger

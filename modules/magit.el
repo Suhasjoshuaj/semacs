@@ -6,15 +6,15 @@
 (use-package magit
   :commands (magit-status magit-log-current magit-blame magit-diff-unstaged
              magit-list-repositories)
-  :bind (:map magit-mode-map
-          ("k" . nil)
-          ("X" . magit-discard))
   :custom
   ;; Status takes the whole frame (it needs the room)...
   (magit-display-buffer-function #'magit-display-buffer-fullframe-status-v1)
   ;; ...and `q' puts your previous window layout (terminal panel
   ;; included) back.
-  (magit-bury-buffer-function #'magit-restore-window-configuration))
+  (magit-bury-buffer-function #'magit-restore-window-configuration)
+  ;; Over TRAMP: git output through a pty, faster with direct async
+  ;; processes (remote.el).
+  (magit-tramp-pipe-stty-settings 'pty))
 
 ;; SPC g r and `magit-status' outside a repo offer all your repos.
 ;; Set when magit-repos loads: SPC g r loads only that file, not magit.
@@ -85,6 +85,189 @@
     (kbd "]c") #'diff-hl-next-hunk
     (kbd "[c") #'diff-hl-previous-hunk))
 
+;; ---------------------------------------------------------------------------
+;; Ediff -- in this frame, side by side, and the layout back afterwards
+;; ---------------------------------------------------------------------------
+(setq ediff-window-setup-function #'ediff-setup-windows-plain
+      ediff-split-window-function #'split-window-horizontally)
+
+(defvar suhas--ediff-window-config nil
+  "Window layout from before the current ediff session.")
+
+(defun suhas/--ediff-save-windows ()
+  "Remember the window layout before ediff rearranges it."
+  (setq suhas--ediff-window-config (current-window-configuration)))
+
+(defun suhas/--ediff-restore-windows ()
+  "Put back the window layout from before ediff."
+  (when (window-configuration-p suhas--ediff-window-config)
+    (set-window-configuration suhas--ediff-window-config)
+    (setq suhas--ediff-window-config nil)))
+
+(add-hook 'ediff-before-setup-hook #'suhas/--ediff-save-windows)
+(add-hook 'ediff-quit-hook #'suhas/--ediff-restore-windows 90)
+
+;; ---------------------------------------------------------------------------
+;; Merge conflicts (smerge turns itself on in a file with conflict markers)
+;; ---------------------------------------------------------------------------
+;; Upper = the checked-out side (HEAD; during a rebase, the branch you are
+;; rebasing onto), lower = the side being merged in.
+(use-package smerge-mode
+  :ensure nil
+  :commands (smerge-next smerge-prev smerge-keep-upper smerge-keep-lower
+             smerge-keep-base smerge-keep-all smerge-ediff smerge-refine
+             smerge-vc-next-conflict))
+
+;; ---------------------------------------------------------------------------
+;; Permalink -- browser link to this line on GitHub / GitLab / Bitbucket
+;; ---------------------------------------------------------------------------
+(defun suhas/--git-string (&rest args)
+  "Trimmed output of git ARGS in `default-directory' (also over TRAMP), or nil."
+  (with-temp-buffer
+    (when (eq 0 (apply #'process-file "git" nil t nil args))
+      (let ((out (string-trim (buffer-string))))
+        (unless (string-empty-p out) out)))))
+
+(defun suhas/--repo-web-url (remote-url)
+  "Browser URL of the repository behind REMOTE-URL (ssh or https form)."
+  (let ((url (string-remove-suffix ".git" (string-remove-suffix "/" remote-url))))
+    (cond
+     ;; git@host:org/repo
+     ((string-match "\\`[^@/:]+@\\([^:/]+\\):\\(.+\\)\\'" url)
+      (format "https://%s/%s" (match-string 1 url) (match-string 2 url)))
+     ;; https://[user@]host[:port]/org/repo, ssh://git@host[:port]/org/repo
+     ((string-match "\\`[a-z+]+://\\(?:[^@/]+@\\)?\\([^:/]+\\)\\(?::[0-9]+\\)?/\\(.+\\)\\'" url)
+      (format "https://%s/%s" (match-string 1 url) (match-string 2 url)))
+     (t (user-error "Unrecognised remote URL: %s" remote-url)))))
+
+(defun suhas/copy-permalink ()
+  "Copy a link to this line (or the region's lines) at this commit (SPC g y).
+Uses the remote of the branch's upstream, else `origin'."
+  (interactive)
+  (unless buffer-file-name
+    (user-error "This buffer is not visiting a file"))
+  (let* ((top (or (suhas/--git-string "rev-parse" "--show-toplevel")
+                  (user-error "Not in a git repository")))
+         (root (concat (file-remote-p default-directory) top))
+         (upstream (suhas/--git-string "rev-parse" "--abbrev-ref" "@{upstream}"))
+         (remote (if upstream (car (split-string upstream "/")) "origin"))
+         (base (suhas/--repo-web-url
+                (or (suhas/--git-string "remote" "get-url" remote)
+                    (user-error "No remote `%s'" remote))))
+         (commit (suhas/--git-string "rev-parse" "HEAD"))
+         (path (mapconcat #'url-hexify-string
+                          (split-string (file-relative-name
+                                         (file-truename buffer-file-name)
+                                         (file-truename root))
+                                        "/")
+                          "/"))
+         (from (line-number-at-pos (if (use-region-p) (region-beginning) (point)) t))
+         (to (if (use-region-p)
+                 (line-number-at-pos (max (region-beginning) (1- (region-end))) t)
+               from))
+         (link (cond
+                ((string-search "gitlab" base)
+                 (format "%s/-/blob/%s/%s#L%d%s" base commit path from
+                         (if (= from to) "" (format "-%d" to))))
+                ((string-search "bitbucket" base)
+                 (format "%s/src/%s/%s#lines-%d%s" base commit path from
+                         (if (= from to) "" (format ":%d" to))))
+                (t
+                 (format "%s/blob/%s/%s#L%d%s" base commit path from
+                         (if (= from to) "" (format "-L%d" to)))))))
+    (kill-new link)
+    (message "Copied %s%s" link
+             (if (suhas/--git-string "branch" "-r" "--contains" "HEAD")
+                 ""
+               "  (this commit is not pushed yet)"))))
+
+;; ---------------------------------------------------------------------------
+;; Agent tasks -- one git worktree, workspace and terminal per task
+;; ---------------------------------------------------------------------------
+;; SPC p w   new task: branch + worktree beside the repo (REPO.worktrees/TASK),
+;;           its own workspace, a terminal there running `suhas/agent-command'.
+;;           Several agents work in parallel without touching each other's
+;;           files; each worktree is a project of its own (SPC p p).
+;; SPC g d   review: everything changed since the task began (commits and
+;;           uncommitted edits) as one magit diff. Outside a task: since the
+;;           branch left the default branch.
+;; SPC p W   done: remove this task's worktree (its branch stays, to merge).
+
+(defun suhas/--git-lines (&rest args)
+  "Output lines of git ARGS in `default-directory', or nil on failure."
+  (with-temp-buffer
+    (when (eq 0 (apply #'process-file "git" nil t nil args))
+      (split-string (buffer-string) "\n" t))))
+
+(defun suhas/agent-task (task)
+  "Start agent TASK in a new worktree, workspace and terminal (SPC p w)."
+  (interactive
+   (list (let ((name (string-trim (read-string "Task (branch name): "))))
+           (when (string-empty-p name) (user-error "No task name"))
+           (replace-regexp-in-string "[^[:alnum:]._/-]+" "-" name))))
+  (let* ((root (or (car (suhas/--git-lines "rev-parse" "--show-toplevel"))
+                   (user-error "Not in a git repository")))
+         (dir (expand-file-name (string-replace "/" "-" task)
+                                (concat (directory-file-name root) ".worktrees/")))
+         (base (car (suhas/--git-lines "rev-parse" "HEAD"))))
+    (when (file-exists-p dir)
+      (user-error "%s exists already" (abbreviate-file-name dir)))
+    (with-temp-buffer
+      (unless (eq 0 (process-file "git" nil t nil "worktree" "add" "-b" task dir "HEAD"))
+        (user-error "git worktree add: %s" (string-trim (buffer-string)))))
+    ;; Where the task began, for SPC g d.
+    (let ((default-directory (file-name-as-directory dir)))
+      (process-file "git" nil nil nil "config" (format "branch.%s.semacs-base" task) base))
+    (when (bound-and-true-p persp-mode)
+      (persp-switch (format "%s:%s" (file-name-nondirectory root) task)))
+    (let ((default-directory (file-name-as-directory dir)))
+      (suhas/terminal-new task)
+      (when (and suhas/agent-command (suhas/terminal-buffer-p (current-buffer)))
+        (ghostel--send-string (concat suhas/agent-command "\r"))))
+    (message "Task %s in %s" task (abbreviate-file-name dir))))
+
+(defun suhas/agent-review ()
+  "Diff of everything changed since the task began (SPC g d)."
+  (interactive)
+  (let* ((branch (or (car (suhas/--git-lines "symbolic-ref" "--short" "HEAD"))
+                     (user-error "Not on a branch")))
+         (base (or (car (suhas/--git-lines "config" (format "branch.%s.semacs-base" branch)))
+                   (seq-some (lambda (ref) (car (suhas/--git-lines "merge-base" "HEAD" ref)))
+                             '("origin/HEAD" "origin/main" "origin/master" "main" "master"))
+                   (user-error "Cannot tell where %s began" branch))))
+    (magit-diff-working-tree base)))
+
+(defun suhas/agent-task-remove ()
+  "Remove this task's worktree and its workspace (SPC p W).
+The branch is kept for merging. git refuses while there are uncommitted
+changes."
+  (interactive)
+  (let* ((root (or (car (suhas/--git-lines "rev-parse" "--show-toplevel"))
+                   (user-error "Not in a git repository")))
+         (common (car (suhas/--git-lines "rev-parse" "--path-format=absolute"
+                                         "--git-common-dir")))
+         (main (and common (file-name-directory (directory-file-name common)))))
+    (when (and main (file-equal-p main root))
+      (user-error "This is the main checkout, not a task worktree"))
+    (when (yes-or-no-p (format "Remove worktree %s (the branch stays)? "
+                               (abbreviate-file-name root)))
+      (let ((default-directory main))
+        (with-temp-buffer
+          (unless (eq 0 (process-file "git" nil t nil "worktree" "remove" root))
+            (user-error "git worktree remove: %s" (string-trim (buffer-string))))))
+      (dolist (buf (buffer-list))
+        (when (string-prefix-p (expand-file-name root)
+                               (expand-file-name (buffer-local-value 'default-directory buf)))
+          (let ((kill-buffer-query-functions nil)) (kill-buffer buf))))
+      (when (and (bound-and-true-p persp-mode) (cdr (persp-names)))
+        (persp-kill (persp-current-name)))
+      (message "Removed %s" (abbreviate-file-name root)))))
+
+(suhas/leader
+ "p w" #'suhas/agent-task
+ "p W" #'suhas/agent-task-remove
+ "g d" #'suhas/agent-review)
+
 (suhas/leader
  "g"   "git"
  "g s" #'magit-status
@@ -92,6 +275,17 @@
  "g b" #'magit-blame
  "g r" #'magit-list-repositories
  "g h" #'diff-hl-show-hunk
- "g x" #'diff-hl-revert-hunk)
+ "g x" #'diff-hl-revert-hunk
+ "g y" #'suhas/copy-permalink
+ "g m"   "merge conflicts"
+ "g m n" #'smerge-next
+ "g m p" #'smerge-prev
+ "g m u" #'smerge-keep-upper
+ "g m l" #'smerge-keep-lower
+ "g m b" #'smerge-keep-base
+ "g m a" #'smerge-keep-all
+ "g m e" #'smerge-ediff
+ "g m r" #'smerge-refine
+ "g m f" #'smerge-vc-next-conflict)
 
 ;;; magit.el ends here
