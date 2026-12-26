@@ -7,6 +7,9 @@
 ;;;   local.el              YOUR overrides (untracked; see local.example.el)
 ;;;   modules/core.el       package manager, defaults, leader map, helpers
 ;;;   modules/*.el          one concern each, in the order of `suhas/modules'
+;;;
+;;; Modules load COMPILED (.elc, then native code) and recompile by
+;;; themselves in the background after you edit one (`suhas/compile-modules').
 
 (when (version< emacs-version "31.1")
   (error "semacs needs Emacs 31.1 or newer (this is %s)" emacs-version))
@@ -21,25 +24,59 @@
 ;;; MODULE LOADER
 ;;; ============================================================
 
+(defconst suhas/modules-directory
+  (expand-file-name "modules/" user-emacs-directory)
+  "Where the modules live.")
+
 (defun suhas/load-module (name)
-  "Load modules/NAME.el. A missing file or an error is REPORTED, not fatal.
-The module's name is remembered in `suhas/failed-modules' for
-`suhas/doctor'."
-  (let ((file (expand-file-name (concat "modules/" name ".el") user-emacs-directory)))
-    (if (not (file-exists-p file))
-        (progn
-          (add-to-list 'suhas/failed-modules name t)
-          (display-warning 'semacs
-                           (format "Module `%s' not found: %s does not exist." name file)
-                           :error))
-      (condition-case err
-          (load file nil t)
-        (error
-         (add-to-list 'suhas/failed-modules name t)
-         (display-warning 'semacs
-                          (format "Module `%s' failed to load: %s"
-                                  name (error-message-string err))
-                          :error))))))
+  "Load module NAME: modules/NAME.elc when it is newer than the source
+\(native code once Emacs has compiled it), else modules/NAME.el.
+A missing file or an error is REPORTED, not fatal; the name is
+remembered in `suhas/failed-modules' for `suhas/doctor'."
+  (condition-case err
+      (let ((load-prefer-newer t))
+        (load (expand-file-name name suhas/modules-directory) nil t))
+    (error
+     (add-to-list 'suhas/failed-modules name t)
+     (display-warning 'semacs
+                      (format "Module `%s' failed to load: %s"
+                              name (error-message-string err))
+                      :error))))
+
+(defun suhas/compile-modules ()
+  "Byte-compile every module whose .elc is missing or older than its .el.
+Runs in a separate Emacs, so this session never waits; the next start
+loads the compiled files (and Emacs native-compiles them in the
+background). Called by itself after startup and after SPC c r."
+  (interactive)
+  (let ((stale (seq-filter (lambda (el) (file-newer-than-file-p el (concat el "c")))
+                           (directory-files suhas/modules-directory t "\\.el\\'"))))
+    (if (not stale)
+        (when (called-interactively-p 'interactive)
+          (message "Modules are compiled and up to date"))
+      (make-process
+       :name "semacs-compile" :buffer " *semacs-compile*" :noquery t
+       :command `(,(expand-file-name invocation-name invocation-directory)
+                  "--batch" "-Q"
+                  "--eval" ,(format "(setq package-user-dir %S)" package-user-dir)
+                  ;; The use-package defaults of core.el: compiled without
+                  ;; them, every `use-package' would load its package at
+                  ;; startup. Installing is left to the start that loads
+                  ;; the edited source (the .el is newer, so it runs first).
+                  "--eval" "(progn (package-activate-all) (require 'use-package)
+                              (setq use-package-always-defer t
+                                    use-package-always-ensure t
+                                    use-package-ensure-function #'ignore))"
+                  "-f" "batch-byte-compile" ,@stale)
+       :sentinel (lambda (proc _event)
+                   (unless (process-live-p proc)
+                     (unless (zerop (process-exit-status proc))
+                       (display-warning 'semacs "Compiling modules failed; their source \
+is loaded instead. Details in buffer \" *semacs-compile*\"." :warning))))))))
+(defun suhas/compile-modules-when-idle ()
+  "Check the modules' compiled files once Emacs has been idle a moment."
+  (run-with-idle-timer 3 nil #'suhas/compile-modules))
+(add-hook 'emacs-startup-hook #'suhas/compile-modules-when-idle)
 
 (defun suhas/load-optional (file)
   "Load FILE (relative to the config directory) if it exists; report errors."

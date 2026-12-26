@@ -482,6 +482,7 @@ Hooks and advice are named functions, so reloading does not stack
 duplicates; a restart is still the only truly clean slate."
   (interactive)
   (load (expand-file-name "init.el" user-emacs-directory))
+  (suhas/compile-modules)               ; edited modules: compiled for next start
   (message "Config reloaded."))
 
 (suhas/leader
