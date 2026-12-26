@@ -78,7 +78,9 @@
 ;; leave TRAMP and compressed files broken.
 (add-hook 'after-init-hook #'suhas--restore-file-name-handlers -90)
 
-(setq warning-suppress-types '((lexical-binding)
-                               (files missing-lexbind-cookie)))
+;; Emacs 31 notes every package file without a lexical-binding cookie
+;; (older themes such as gruber-darker): not even logged.
+(setq warning-suppress-log-types '((lexical-binding)
+                                   (files missing-lexbind-cookie)))
 
 ;;; early-init.el ends here

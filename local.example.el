@@ -29,7 +29,7 @@
 
 ;; Terminal.
 ;; (setq suhas/terminal-position 'right)
-;; (setq suhas/terminal-escape 'auto)      ; ESC = Evil normal state at a shell prompt
+;; (setq suhas/terminal-escape 'auto)      ; ESC = Evil normal state at a bare shell prompt
 
 ;; Languages and servers.
 ;; (setq suhas/python-lsp-command '("basedpyright-langserver" "--stdio"))

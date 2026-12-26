@@ -88,7 +88,12 @@
   (dolist (cmd '(evil-ghostel-insert evil-ghostel-append))
     (advice-add cmd :around #'suhas/terminal--box-insert))
   (advice-add 'evil-ghostel-insert-line :around #'suhas/terminal--box-insert-line)
-  (advice-add 'evil-ghostel-append-line :around #'suhas/terminal--box-append-line))
+  (advice-add 'evil-ghostel-append-line :around #'suhas/terminal--box-append-line)
+  ;; `auto' ESC: to any running program (Claude Code, less, a REPL), not
+  ;; only to full-screen ones; Evil normal state only at a bare prompt.
+  (advice-add 'evil-ghostel--escape :around #'suhas/terminal--escape)
+  (advice-add 'evil-ghostel-undo :around #'suhas/terminal--undo)
+  (advice-add 'evil-ghostel-redo :around #'suhas/terminal--redo))
 
 (defun suhas/terminal-buffer-setup ()
   "Per-terminal-buffer setup."
@@ -115,12 +120,10 @@
   "Load the next mode C-. e will need, while Emacs is idle."
   (when-let* ((lib (seq-find (lambda (lib) (not (featurep lib)))
                              '(markdown-mode sh-script))))
-    (if (and (current-idle-time)
-             (time-less-p 1 (current-idle-time)))
-        (with-demoted-errors "semacs preload: %S"
-          (let ((inhibit-message t)) (require lib)))
-      ;; You are typing: try again a little later.
-      nil)
+    ;; Only after a second of idleness; otherwise retry a little later.
+    (when (time-less-p 1 (or (current-idle-time) 0))
+      (with-demoted-errors "semacs preload: %S"
+        (let ((inhibit-message t)) (require lib))))
     (run-with-timer 2 nil #'suhas/terminal--preload-editors)))
 
 ;;; ============================================================
@@ -334,6 +337,86 @@ evil-ghostel stops j at the cursor's row, which is right for a shell."
             (goto-char (cdr box))
             (move-to-column col)))
       (apply fn args))))
+
+(defun suhas/terminal--escape (fn &rest args)
+  "Around `evil-ghostel--escape': in `auto', ESC goes to a running program.
+evil-ghostel's `auto' asks only whether the program is full-screen; inline
+ones (Claude Code's dialogs, a REPL) then lost ESC to Evil. C-c ESC still
+reaches normal state from anywhere."
+  (let ((evil-ghostel--escape-mode
+         (if (and (eq evil-ghostel--escape-mode 'auto) (ghostel-command-running-p))
+             'terminal
+           evil-ghostel--escape-mode)))
+    (apply fn args)))
+
+;; u at a prompt sends the program's own undo (Ctrl-_), which in bash and
+;; Claude Code often takes back everything typed; neither has a redo. So u
+;; remembers the input it undid, and C-r types it back, as long as the
+;; input has not changed since.
+
+(defvar-local suhas/terminal--redo-stack nil
+  "Undos at this terminal's prompt, newest first: (BEFORE . AFTER) texts.")
+
+(defun suhas/terminal--input-text ()
+  "The input being typed: Claude Code's whole box, else the shell's line."
+  (if-let* ((box (suhas/terminal--agent-box)))
+      (let ((rows nil))
+        (save-excursion
+          (goto-char (car box))
+          (while (and (<= (point) (cdr box)) (not (eobp)))
+            (push (string-trim-right
+                   (buffer-substring-no-properties
+                    (min (line-end-position) (+ (point) 2)) (line-end-position)))
+                  rows)
+            (forward-line 1)))
+        (setq rows (nreverse rows))
+        ;; Claude Code wraps long lines itself, dropping the space at the
+        ;; break: a row continues the previous one when its first word
+        ;; would not have fitted there.
+        (let ((text (car rows)) (width (+ 2 (length (car rows)))))
+          (dolist (row (cdr rows) text)
+            (let ((word (car (split-string row))))
+              (setq text (concat text
+                                 (if (and word ghostel--term-cols
+                                          (> (+ width 1 (length word))
+                                             (1- ghostel--term-cols)))
+                                     " " "\n")
+                                 row)
+                    width (+ 2 (length row)))))))
+    (when-let* ((start (evil-ghostel--input-start))
+                (end (evil-ghostel--input-end)))
+      (buffer-substring-no-properties start end))))
+
+(defun suhas/terminal--undo (fn &rest args)
+  "Around `evil-ghostel-undo': remember the input it takes back, for C-r."
+  (if (not (evil-ghostel--prompt-active-p))
+      (apply fn args)
+    (let ((before (suhas/terminal--input-text)))
+      (apply fn args)
+      (evil-ghostel--sync-render)
+      (when before
+        (push (cons before (suhas/terminal--input-text))
+              suhas/terminal--redo-stack)))))
+
+(defun suhas/terminal--redo (fn count)
+  "Around `evil-ghostel-redo': at a prompt, type back what u took away."
+  (if (not (evil-ghostel--prompt-active-p))
+      (funcall fn count)
+    (dotimes (_ (or count 1))
+      (let ((entry (car suhas/terminal--redo-stack)))
+        (unless (and entry (equal (cdr entry) (suhas/terminal--input-text)))
+          (setq suhas/terminal--redo-stack nil)
+          (user-error "Nothing to redo"))
+        (pop suhas/terminal--redo-stack)
+        ;; Clear what is there, then paste the text from before the undo.
+        (if-let* ((box (suhas/terminal--agent-box)))
+            (suhas/terminal--box-delete
+             (car box) (save-excursion (goto-char (cdr box)) (line-end-position)))
+          (ghostel--send-encoded "e" "ctrl")
+          (ghostel--send-encoded "u" "ctrl"))
+        (unless (string-empty-p (car entry))
+          (ghostel-paste-string (car entry)))
+        (evil-ghostel--sync-render)))))
 
 (defun suhas/terminal-click (fn event &rest args)
   "Around `ghostel-mouse-release-or-set-point': click to move the shell cursor.

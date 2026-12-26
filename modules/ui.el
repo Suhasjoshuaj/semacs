@@ -107,18 +107,6 @@ must not remove your current one."
 ;; (so every machine has it), loaded only when you pick it.
 (use-package gruber-darker-theme)
 
-(defun suhas/--theme-quietly (load-theme-fn &rest args)
-  "Load a theme without Emacs 31's missing lexical-binding cookie warning.
-Theme files are face data; older ones (gruber-darker) lack the cookie and
-would pop up *Warnings* every time they load. Their harmless face notes
-(\":foreground nil\") stay in *Messages*, out of the echo area."
-  (require 'warnings)
-  (let ((inhibit-message t)
-        (warning-suppress-log-types
-         (cons '(files missing-lexbind-cookie) warning-suppress-log-types)))
-    (apply load-theme-fn args)))
-
-(advice-add #'load-theme :around #'suhas/--theme-quietly)
 (advice-add #'load-theme :before #'suhas/theme-before-load)
 (advice-add #'load-theme :after #'suhas/theme-after-load)
 

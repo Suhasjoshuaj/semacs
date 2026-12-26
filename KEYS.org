@@ -44,7 +44,7 @@ the =C-c= alternatives listed next to them.
 | C-c v        | suhas/toggle-vim-mode             | Vim keys on/off                                       |
 | C-c f        | suhas/find-file-everywhere        | file by name in all repos                             |
 | C-c g        | suhas/grep-project                | ripgrep in the project                                |
-| C-x l        | suhas/toggle-speedbar-window-focus| speedbar file tree                                    |
+| C-x l        | suhas/toggle-speedbar-window-focus| sidebar: open / go there / come back                  |
 | M-o          | embark-act                        | actions on the thing at point or the candidate        |
 | M-n          | suhas/line-down                   | line down, in every mode and state                    |
 | M-p          | suhas/line-up                     | line up                                               |
@@ -203,7 +203,9 @@ or =C-u 5=.
 | C-. e | suhas/terminal-edit-input    | edit the input in a buffer (bash, Claude Code)       |
 
 ** While typing in a terminal
-Every key not listed here goes to the program, ESC included.
+Every key not listed here goes to the program. ESC goes to a running program
+(Claude Code and its dialogs, less, a REPL); at a bare shell prompt it is Vim
+normal state (local.el sets `auto'; C-c C-r switches one terminal).
 #+name: keys-in-terminal
 | Key       | Command                     | Does                                              |
 |-----------+-----------------------------+---------------------------------------------------|
@@ -221,9 +223,10 @@ Every key not listed here goes to the program, ESC included.
 
 - Click on the line you are typing: the cursor moves there.
 - Drag with the mouse: selects and copies.
-- Normal state: =p= =P= paste at the cursor, =u= undo, =dd= =dw= =cw= edit
-  the current line. A shell edits one line at a time: =Up=/=Down= are
-  history to it, so cursor moves never cross lines there.
+- Normal state: =p= =P= paste at the cursor, =u= undo (the program's own), =C-r=
+  redo (types back what =u= took away), =dd= =dw= =cw= edit the current line.
+  A shell edits one line at a time: =Up=/=Down= are history to it, so cursor
+  moves never cross lines there.
 - Claude Code's input box: every line is editable with Vim keys (=i= =a=
   =I= =A= =x= =dd= =dj= =cw= =p= =j= =k= on any line of the box).
 - Claude Code draws inline: the whole conversation is buffer text, so =k=,
@@ -714,12 +717,15 @@ and issues.
 | C-c C-l   | org-insert-link              | insert / edit link                      |
 | C-c &     | org-mark-ring-goto           | back after following a link            |
 | C-c C-q   | org-set-tags-command         | tags                                    |
-| C-c C-w   | org-refile                   | move heading elsewhere                  |
+| C-c C-w   | org-refile                   | move heading to any org file (by path)  |
 | C-c ^     | org-sort                     | sort                                    |
 | C-c /     | org-sparse-tree              | show only matching headings             |
 | C-c C-,   | org-insert-structure-template | insert block (src, quote ...)          |
 | C-c '     | org-edit-special             | edit code block in its own mode         |
 | C-c -     | org-ctrl-c-minus             | cycle list style                        |
+
+Code blocks: Elisp, Python and shell run with =C-c C-c= (it asks first).
+State-change notes go into a folded LOGBOOK drawer.
 
 =TAB=, =M-RET= and =M-<arrows>= work in every Vim state; =M-h= =M-j= =M-k=
 =M-l= in normal and insert state (there they replace Emacs's =M-h= mark,
@@ -735,8 +741,13 @@ Reading buffers (help, Info, =*compilation*=, grep, xref results, occur,
 =*Messages*=, man, woman, apropos, shortdoc, the flymake list, nov EPUBs)
 are in Emacs state with their own keys (the table below): =SPC= / =DEL=
 scroll, =l= is "back" in help and Info, =g= re-runs in compilation and grep.
-The leader there is =C-c SPC=. ibuffer and speedbar are in Emacs state
-too (ibuffer has =SPC= as the leader, like dired and magit).
+The leader there is =C-c SPC=. ibuffer and the sidebar are in Emacs state
+too, with =SPC= as the leader (like dired and magit).
+
+The sidebar (speedbar, =C-x l=) shows the project's files, opened at the
+current one; =b= switches to the buffers and back. It is a normal window:
+=C-w h= / =C-w l=, =SPC w h= / =SPC w l= and =C-x o= move in and out, =C-x l=
+goes back to where you were. =?= lists its keys.
 
 | Buffer               | Keys                                                  |
 |----------------------+-------------------------------------------------------|
@@ -747,5 +758,7 @@ too (ibuffer has =SPC= as the leader, like dired and magit).
 | *compilation* / grep | RET open, n / p next / previous error, g re-run       |
 | grep / xref: edit    | e edit the results in place (Emacs keys), C-c C-c back |
 | flymake list         | RET open, q quit                                      |
-| speedbar (C-x l)     | SPC / + / - expand, RET open, n / p move, q close     |
+| sidebar (C-x l)      | RET open / fold, o open but stay, TAB fold (a file: its functions), n / p move, b buffers / files, g refresh, ? keys, q close |
+| sidebar: files       | . folder becomes the root, ^ parent, N new file, M new folder, R rename, C copy, D delete |
+| sidebar: buffers     | k kill, r revert                                      |
 | ediff                | n / p next / previous diff, a / b take A / B, q quit  |

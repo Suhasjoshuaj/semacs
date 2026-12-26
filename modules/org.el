@@ -32,6 +32,18 @@
   (org-startup-indented t)
   (org-cycle-separator-lines 1)
   (org-ellipsis " …")
+  (org-log-into-drawer t)                 ; state-change notes fold away
+  ;; C-c C-w refiles to any heading (two levels deep) of your org files,
+  ;; picked by its full path in one completion.
+  (org-refile-targets '((nil :maxlevel . 3) (org-agenda-files :maxlevel . 2)))
+  (org-refile-use-outline-path 'file)
+  (org-outline-path-complete-in-steps nil)
+  (org-refile-allow-creating-parent-nodes 'confirm)
+  ;; C-c ' edits a code block in this window; its indentation is kept.
+  (org-src-window-setup 'current-window)
+  (org-src-preserve-indentation t)
+  ;; C-c C-c runs these block languages (it asks first, every time).
+  (org-babel-load-languages '((emacs-lisp . t) (python . t) (shell . t)))
   ;; Link types loaded with org. The default also pulls in gnus, bbdb,
   ;; rmail, mhe, irc, w3m, docview, bibtex and eww: about 100 libraries,
   ;; which doubled the first org open (1.6 s -> 0.7 s measured).
@@ -40,6 +52,10 @@
 (defun suhas/org-buffer-setup ()
   "Prose defaults for org buffers; load org-roam for notes in the roam folder."
   (display-line-numbers-mode 0)
+  ;; The first org buffer of a session gets Evil's keymaps before org's
+  ;; Vim bindings below exist (TAB was jump-forward there): re-read them.
+  (when (bound-and-true-p evil-local-mode)
+    (evil-normalize-keymaps))
   (when (and buffer-file-name
              (file-in-directory-p buffer-file-name suhas/org-roam-directory))
     (require 'org-roam nil t)))
@@ -121,7 +137,9 @@
 ;;
 ;; LINKS
 ;;   SPC o l           store a link to where you are
-;;   SPC o i           insert a stored link   gx  follow   C-c &  jump back
+;;   SPC o i           insert a stored link   C-c C-o  follow   C-c &  jump back
+;;   C-c C-w           refile the heading to another (any org file)
+;;   C-c '             edit a code block in its own mode
 ;;
 ;; ORG-ROAM (one small note per idea, linked together)
 ;;   SPC o r f         find a note by title, or create it

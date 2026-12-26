@@ -131,7 +131,7 @@
                  (t 'warn))
            "ghostel (terminal)"
            (cond ((fboundp 'ghostel--new) "native module loaded")
-                 ((locate-library "ghostel") "installed; the first SPC t t downloads its native module")
+                 ((locate-library "ghostel") "installed; loads on the first SPC t t")
                  (t "not installed yet (installs on a start with network access)")))
       (add 'info "shell environment"
            (cond ((null suhas/shell-env-variables) "not imported on this platform")

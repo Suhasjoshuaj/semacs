@@ -67,12 +67,10 @@
   ;; dired, magit, ibuffer and speedbar keep their native keys (Emacs
   ;; state), as do the reading buffers (`suhas/--reading-modes' above).
   ;; (`magit-mode' covers every magit buffer; the repo list is separate.)
-  (dolist (mode (append '(dired-mode magit-mode magit-repolist-mode ibuffer-mode)
+  (dolist (mode (append '(dired-mode magit-mode magit-repolist-mode ibuffer-mode
+                                  speedbar-mode)
                         suhas/--reading-modes))
     (evil-set-initial-state mode 'emacs))
-  ;; Speedbar in a window never runs `speedbar-mode' (its buffer stays in
-  ;; fundamental-mode), so it is matched by its buffer name.
-  (add-to-list 'evil-buffer-regexps '("\\` SPEEDBAR\\'" . emacs))
 
   ;; gc comments: gcc this line, 3gcc three lines, gcap a paragraph, gc in
   ;; visual state the selection. Uncomments when the lines already are.
@@ -119,7 +117,7 @@ An error here (package missing or broken) is reported, never fatal."
 ;; map there. A minor mode, because several magit modes bind SPC in their
 ;; own keymap and minor-mode maps win over every major-mode map.
 ;; (In magit, scroll the diff with C-v / M-v instead of SPC; in ibuffer,
-;; n / p move.) Not in speedbar, where SPC expands a folder.
+;; n / p move; in the sidebar, TAB folds.)
 (define-minor-mode suhas/emacs-leader-mode
   "SPC opens `suhas/leader-map' in this (Emacs-state) buffer."
   :keymap (let ((map (make-sparse-keymap)))
@@ -127,7 +125,7 @@ An error here (package missing or broken) is reported, never fatal."
             map))
 
 (dolist (hook '(dired-mode-hook magit-mode-hook magit-repolist-mode-hook
-                ibuffer-mode-hook))
+                ibuffer-mode-hook speedbar-mode-hook))
   (add-hook hook #'suhas/emacs-leader-mode))
 
 ;; Editing file names in dired (C-x C-q): SPC types a space there. The

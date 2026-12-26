@@ -162,8 +162,8 @@ Emacs are not affected; `/tui' inside Claude Code switches one session.")
 `terminal'  always to the program, like any other terminal emulator. This
             is what coding agents and other TUIs (Claude Code, vim, lazygit)
             expect. Leave the terminal's insert state with C-c ESC or C-x ESC.
-`auto'      to full-screen programs (vim, less); Evil's normal state at a
-            shell prompt.
+`auto'      to any running program (Claude Code, vim, less, a REPL);
+            Evil's normal state at a bare shell prompt.
 `evil'      always Evil's normal state.
 C-c C-r changes it for one terminal buffer.")
 

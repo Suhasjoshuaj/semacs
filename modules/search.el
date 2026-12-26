@@ -226,7 +226,7 @@ Returns the number of newly registered projects."
   ;; Never stat remote (TRAMP) files while cleaning the list: an unreachable
   ;; host would freeze Emacs. Remote files are not remembered.
   (recentf-auto-cleanup 'never)
-  (recentf-exclude `("/tmp/" "\\`/[a-z]+:" "\\.elc\\'" "\\.git/" "/node_modules/"
+  (recentf-exclude `("\\`/[a-z]+:" "\\.elc\\'" "\\.git/" "/node_modules/"
                      "/elpa/" "/eln-cache/" "/backups/" "/auto-saves/"
                      ,#'suhas/--temp-file-p))
   :config
@@ -264,55 +264,186 @@ Returns the number of newly registered projects."
   (put 'dired-find-alternate-file 'disabled nil))
 
 ;;; ============================================================
-;;; SPEEDBAR -- built-in file tree
+;;; SPEEDBAR -- the sidebar: project tree (f) and buffers (b)
 ;;; ============================================================
 
-(defun suhas/toggle-speedbar-window-focus ()
-  "Open speedbar / jump into it / jump back out (bound to C-x l).
-`speedbar-buffer' is the variable that always points at the real buffer."
-  (interactive)
-  (let ((sb-win (and (boundp 'speedbar-buffer)
-                     (buffer-live-p speedbar-buffer)
-                     (get-buffer-window speedbar-buffer))))
-    (cond
-     ((and sb-win (eq (selected-window) sb-win))
-      (select-window (get-mru-window nil nil t)))
-     (sb-win
-      (select-window sb-win))
-     (t
-      (speedbar 1)
-      (select-window (get-buffer-window speedbar-buffer))))))
+;; Stock speedbar in a window (new in Emacs 31) never runs `speedbar-mode':
+;; its buffer stays editable (TAB inserted spaces) and ignores the mouse.
+;; Its window also refuses `other-window', and the tree changes root with
+;; every file you visit. Here it is a normal read-only window next to the
+;; others, rooted at the PROJECT and opened at the current file.
 
-(defun suhas/speedbar-visit-in-place (orig-fn &rest args)
-  "Make speedbar visit files in the last real edit window, not its own pane."
-  (let ((target (or (get-mru-window nil nil t) (selected-window)))
-        (sb-buf (current-buffer)))
-    (select-window target)
-    (with-current-buffer sb-buf
-      (apply orig-fn args))))
+(defvar suhas/speedbar--root nil
+  "Project root the tree last switched to by itself.")
+
+(defun suhas/speedbar--window ()
+  "The sidebar's window in this frame, or nil.
+Also tells speedbar, which loses track when the workspace changes."
+  (when (buffer-live-p (bound-and-true-p speedbar-buffer))
+    (setq speedbar--window (get-buffer-window speedbar-buffer))))
+
+(defun suhas/speedbar--files-p ()
+  "Non-nil when the sidebar shows the file tree."
+  (equal speedbar-initial-expansion-list-name "files"))
+
+(defun suhas/speedbar--follow-project (fn &rest args)
+  "Around speedbar's idle update FN: change root only with the project.
+A root you picked yourself (. or ^) stays until then. Never lists a
+remote directory by itself."
+  (cond
+   ((not (suhas/speedbar--files-p)) (apply fn args))
+   ((file-remote-p default-directory) nil)
+   (t (let* ((pr (project-current))
+             (root (expand-file-name (if pr (project-root pr) default-directory))))
+        (unless (and speedbar-shown-directories
+                     (equal root suhas/speedbar--root))
+          (setq suhas/speedbar--root root)
+          (let ((default-directory root)) (apply fn args)))))))
+
+(defun suhas/speedbar--reveal (file)
+  "In the tree, open the folders down to FILE and put point on it."
+  (when (and file (suhas/speedbar--files-p)
+             (file-in-directory-p file default-directory))
+    (let ((dir (expand-file-name default-directory)))
+      (dolist (part (butlast (split-string (file-relative-name file dir) "/")))
+        (setq dir (concat dir part "/"))
+        (when (and dir (not (member dir speedbar-shown-directories)))
+          (if (ignore-errors (speedbar-directory-line dir))
+              (speedbar-expand-line)
+            (setq dir "")))))
+    (when (speedbar-find-selected-file (expand-file-name file))
+      (speedbar-position-cursor-on-line))))
+
+(defun suhas/toggle-speedbar-window-focus ()
+  "Open the sidebar / jump into it / jump back where you were (C-x l)."
+  (interactive)
+  (require 'speedbar)
+  (let ((win (suhas/speedbar--window))
+        (file (and buffer-file-name (not (file-remote-p buffer-file-name))
+                   buffer-file-name)))
+    (if (and win (eq win (selected-window)))
+        (select-window (or (get-mru-window nil t t) win))
+      (unless (buffer-live-p speedbar-buffer)
+        (with-current-buffer (setq speedbar-buffer
+                                   (get-buffer-create speedbar--buffer-name))
+          (speedbar-mode)))
+      (unless win
+        (speedbar-window-mode 1)
+        (setq win (suhas/speedbar--window))
+        (set-window-parameter win 'no-other-window nil))
+      (speedbar-update-localized-contents)
+      (select-window win)
+      (speedbar-refresh)                ; files created or deleted meanwhile
+      (suhas/speedbar--reveal file))))
 
 (defun suhas/speedbar-close ()
-  "Close the speedbar window."
+  "Close the sidebar; its tree stays as it is for the next time."
   (interactive)
-  (speedbar-window--close))
+  (when (suhas/speedbar--window)
+    (speedbar-window--close t)))
 
-;; Emacs state with speedbar's own keys (evil.el): SPC / + / - expand and
-;; collapse, RET opens, n / p move, q closes the window (speedbar's own q
-;; only closes a speedbar FRAME).
+(defun suhas/speedbar--leave (&rest _)
+  "Before opening something from the sidebar: go to the last editing window."
+  (when (eq (selected-window) (suhas/speedbar--window))
+    (when-let* ((win (get-mru-window nil nil t)))
+      (select-window win))))
+
+(defun suhas/speedbar-open (&optional click)
+  "Open the file, buffer or tag on this line; fold or unfold a folder.
+With CLICK (the mouse), act on what is under the pointer: [+] or name."
+  (interactive)
+  (cond ((save-excursion (beginning-of-line)
+                         (looking-at "[0-9]+: *[<{][-+][>}]"))
+         (speedbar-toggle-line-expansion))
+        (click (speedbar-do-function-pointer))
+        (t (speedbar-edit-line))))
+
+(defun suhas/speedbar-setup ()
+  "Sidebar buffer: highlight the line; a click does what RET does."
+  (hl-line-mode 1)
+  (setq dframe-mouse-click-function #'suhas/speedbar-open))
+
+(defun suhas/speedbar-peek ()
+  "Like RET, but stay in the sidebar."
+  (interactive)
+  (save-selected-window (suhas/speedbar-open)))
+
+(defun suhas/speedbar-set-root ()
+  "Make the folder on this line the root of the tree."
+  (interactive)
+  (speedbar-edit-line))                 ; speedbar's own action on a folder
+
+(defun suhas/speedbar-toggle-buffers ()
+  "Switch the sidebar between the buffer list and the file tree."
+  (interactive)
+  (speedbar-change-initial-expansion-list
+   (if (suhas/speedbar--files-p) "quick buffers" "files")))
+
+(defun suhas/speedbar-kill-buffer ()
+  "Kill the buffer on this line and stay on the line."
+  (interactive)
+  (let ((line (line-number-at-pos)))
+    (speedbar-buffer-kill-buffer)
+    (goto-char (point-min))
+    (forward-line (1- line))
+    (speedbar-position-cursor-on-line)))
+
+(defun suhas/speedbar-new-file ()
+  "Create a file in the folder on this line."
+  (interactive)
+  (let* ((item (or (speedbar-line-file) default-directory))
+         (file (read-file-name "New file: "
+                               (if (file-directory-p item)
+                                   (file-name-as-directory item)
+                                 (file-name-directory item)))))
+    (suhas/speedbar--leave)
+    (find-file file)))
+
+(defun suhas/speedbar-help ()
+  "Show the sidebar's keys in the echo area."
+  (interactive)
+  (message "%s" "RET open  o open, stay here  TAB fold  n/p move  b buffers/files  C-x l back  q close
+Tree: . make this folder the root  ^ parent  N new file  M new folder  R rename  C copy  D delete  g refresh
+Buffers: k kill  r revert"))
+
 (use-package speedbar
   :ensure nil
-  :bind (("C-x l" . suhas/toggle-speedbar-window-focus))
-  :commands (speedbar)
+  :bind (("C-x l" . suhas/toggle-speedbar-window-focus)
+         :map speedbar-mode-map         ; parent of the tree and buffers maps
+         ("<remap> <speedbar-edit-line>" . suhas/speedbar-open)
+         ("<remap> <speedbar-buffer-kill-buffer>" . suhas/speedbar-kill-buffer)
+         ("TAB" . speedbar-toggle-line-expansion)
+         ("o" . suhas/speedbar-peek)
+         ("b" . suhas/speedbar-toggle-buffers)
+         ("." . suhas/speedbar-set-root)
+         ("^" . speedbar-up-directory)
+         ("N" . suhas/speedbar-new-file)
+         ("?" . suhas/speedbar-help)
+         ("q" . suhas/speedbar-close))
+  :hook (speedbar-mode . suhas/speedbar-setup)
+  :custom
+  (speedbar-prefer-window t)
+  (speedbar-window-default-width 30)
+  (speedbar-use-images nil)
+  (speedbar-verbosity-level 0)          ; no "Refreshing speedbar..."
+  ;; Every file, dotfiles too; only .git is hidden.
+  (speedbar-show-unknown-files t)
+  (speedbar-directory-unshown-regexp "\\`\\.git\\'")
   :config
-  (setq speedbar-prefer-window t
-        speedbar-use-images nil
-        ;; Show files speedbar would otherwise hide (yaml, etc.)
-        speedbar-show-unknown-files t
-        ;; Stop hiding dotfiles/dot-directories
-        speedbar-directory-unshown-regexp "\\`\\'")
-  (dolist (map (list speedbar-mode-map speedbar-file-key-map))
-    (keymap-set map "q" #'suhas/speedbar-close))
-  ;; Open files in the real edit window instead of speedbar's own pane.
-  (advice-add 'speedbar-edit-line :around #'suhas/speedbar-visit-in-place))
+  ;; Files whose functions TAB can list (imenu), besides the built-in ones.
+  (speedbar-add-supported-extension
+   '(".tsx?" ".jsx" ".go" ".rs" ".css" ".sh" ".org" ".md" ".json" ".ya?ml"))
+  ;; While idle only mark the current file: the other checks look for RCS
+  ;; and object files next to every single file.
+  (setf (alist-get "files" speedbar-stealthy-function-list nil nil #'equal)
+        '(speedbar-update-current-file))
+  (advice-add 'speedbar-update-localized-contents
+              :around #'suhas/speedbar--follow-project)
+  ;; Files, tags and buffers (also by mouse) open in an editing window.
+  (advice-add 'speedbar-find-file-in-frame :before #'suhas/speedbar--leave)
+  (advice-add 'speedbar-buffer-click :before #'suhas/speedbar--leave)
+  ;; C-w h / j / k / l ... move between windows from here too.
+  (with-eval-after-load 'evil
+    (keymap-set speedbar-mode-map "C-w" evil-window-map)))
 
 ;;; search.el ends here

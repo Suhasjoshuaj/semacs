@@ -157,7 +157,7 @@ as the leader. The terminal sends every key to the program (see Terminal).
 | `SPC s s` / `s i` | search this buffer / symbols in this file |
 | `SPC s g` / `s G` | ripgrep in the project / in all repos |
 | `SPC s f` | file by name in all repos (fd) |
-| `C-x l` | speedbar |
+| `C-x l` | sidebar: files and buffers (`?` lists its keys) |
 
 ### Projects and workspaces
 A project is a folder with `.git`, or with an empty `.project` file
