@@ -224,18 +224,12 @@ must not remove your current one."
       ;; Documentation in the echo area stays on one line.
       eldoc-echo-area-use-multiline-p nil)
 
-(defun suhas/toggle-line-wrap ()
-  "Toggle line wrapping in the current buffer (SPC l w)."
-  (interactive)
-  (visual-line-mode 'toggle)
-  (message "Line wrap: %s" (if visual-line-mode "ON" "OFF")))
-
 (suhas/leader
  "u"   "theme"
  "u t" #'suhas/theme-menu
  "u n" #'suhas/next-theme
  "u p" #'suhas/prev-theme
  "l"   "lines"
- "l w" #'suhas/toggle-line-wrap)
+ "l w" #'visual-line-mode)                ; toggle line wrap
 
 ;;; ui.el ends here

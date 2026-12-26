@@ -121,12 +121,16 @@
 ;; ---------------------------------------------------------------------------
 ;; Permalink -- browser link to this line on GitHub / GitLab / Bitbucket
 ;; ---------------------------------------------------------------------------
-(defun suhas/--git-string (&rest args)
-  "Trimmed output of git ARGS in `default-directory' (also over TRAMP), or nil."
+(defun suhas/--git-lines (&rest args)
+  "Output lines of git ARGS in `default-directory' (also over TRAMP), or nil
+on failure."
   (with-temp-buffer
     (when (eq 0 (apply #'process-file "git" nil t nil args))
-      (let ((out (string-trim (buffer-string))))
-        (unless (string-empty-p out) out)))))
+      (split-string (buffer-string) "\n" t))))
+
+(defun suhas/--git-string (&rest args)
+  "First output line of git ARGS, or nil."
+  (car (apply #'suhas/--git-lines args)))
 
 (defun suhas/--repo-web-url (remote-url)
   "Browser URL of the repository behind REMOTE-URL (ssh or https form)."
@@ -161,10 +165,9 @@ Uses the remote of the branch's upstream, else `origin'."
                                          (file-truename root))
                                         "/")
                           "/"))
-         (from (line-number-at-pos (if (use-region-p) (region-beginning) (point)) t))
-         (to (if (use-region-p)
-                 (line-number-at-pos (max (region-beginning) (1- (region-end))) t)
-               from))
+         (lines (suhas/line-range))
+         (from (car lines))
+         (to (cdr lines))
          (link (cond
                 ((string-search "gitlab" base)
                  (format "%s/-/blob/%s/%s#L%d%s" base commit path from
@@ -193,23 +196,17 @@ Uses the remote of the branch's upstream, else `origin'."
 ;;           branch left the default branch.
 ;; SPC p W   done: remove this task's worktree (its branch stays, to merge).
 
-(defun suhas/--git-lines (&rest args)
-  "Output lines of git ARGS in `default-directory', or nil on failure."
-  (with-temp-buffer
-    (when (eq 0 (apply #'process-file "git" nil t nil args))
-      (split-string (buffer-string) "\n" t))))
-
 (defun suhas/agent-task (task)
   "Start agent TASK in a new worktree, workspace and terminal (SPC p w)."
   (interactive
    (list (let ((name (string-trim (read-string "Task (branch name): "))))
            (when (string-empty-p name) (user-error "No task name"))
            (replace-regexp-in-string "[^[:alnum:]._/-]+" "-" name))))
-  (let* ((root (or (car (suhas/--git-lines "rev-parse" "--show-toplevel"))
+  (let* ((root (or (suhas/--git-string "rev-parse" "--show-toplevel")
                    (user-error "Not in a git repository")))
          (dir (expand-file-name (string-replace "/" "-" task)
                                 (concat (directory-file-name root) ".worktrees/")))
-         (base (car (suhas/--git-lines "rev-parse" "HEAD"))))
+         (base (suhas/--git-string "rev-parse" "HEAD")))
     (when (file-exists-p dir)
       (user-error "%s exists already" (abbreviate-file-name dir)))
     (with-temp-buffer
@@ -229,10 +226,10 @@ Uses the remote of the branch's upstream, else `origin'."
 (defun suhas/agent-review ()
   "Diff of everything changed since the task began (SPC g d)."
   (interactive)
-  (let* ((branch (or (car (suhas/--git-lines "symbolic-ref" "--short" "HEAD"))
+  (let* ((branch (or (suhas/--git-string "symbolic-ref" "--short" "HEAD")
                      (user-error "Not on a branch")))
-         (base (or (car (suhas/--git-lines "config" (format "branch.%s.semacs-base" branch)))
-                   (seq-some (lambda (ref) (car (suhas/--git-lines "merge-base" "HEAD" ref)))
+         (base (or (suhas/--git-string "config" (format "branch.%s.semacs-base" branch))
+                   (seq-some (lambda (ref) (suhas/--git-string "merge-base" "HEAD" ref))
                              '("origin/HEAD" "origin/main" "origin/master" "main" "master"))
                    (user-error "Cannot tell where %s began" branch))))
     (magit-diff-working-tree base)))
@@ -242,10 +239,10 @@ Uses the remote of the branch's upstream, else `origin'."
 The branch is kept for merging. git refuses while there are uncommitted
 changes."
   (interactive)
-  (let* ((root (or (car (suhas/--git-lines "rev-parse" "--show-toplevel"))
+  (let* ((root (or (suhas/--git-string "rev-parse" "--show-toplevel")
                    (user-error "Not in a git repository")))
-         (common (car (suhas/--git-lines "rev-parse" "--path-format=absolute"
-                                         "--git-common-dir")))
+         (common (suhas/--git-string "rev-parse" "--path-format=absolute"
+                                     "--git-common-dir"))
          (main (and common (file-name-directory (directory-file-name common)))))
     (when (and main (file-equal-p main root))
       (user-error "This is the main checkout, not a task worktree"))

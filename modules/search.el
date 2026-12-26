@@ -210,14 +210,6 @@ Returns the number of newly registered projects."
 ;;; REMEMBERING THINGS (recent files, cursor position, histories)
 ;;; ============================================================
 
-(defvar suhas/recentf-timer nil
-  "Idle timer that saves the recent-files list (kept so a reload replaces it).")
-
-(defun suhas/recentf-save-quietly ()
-  "Save the recent-files list without a message."
-  (let ((inhibit-message t))
-    (recentf-save-list)))
-
 (use-package recentf
   :ensure nil
   :custom
@@ -229,12 +221,9 @@ Returns the number of newly registered projects."
   (recentf-exclude `("\\`/[a-z]+:" "\\.elc\\'" "\\.git/" "/node_modules/"
                      "/elpa/" "/eln-cache/" "/backups/" "/auto-saves/"
                      ,#'suhas/--temp-file-p))
-  :config
-  ;; Normally the list is written only on a clean exit; a crash lost it.
-  (when (timerp suhas/recentf-timer)
-    (cancel-timer suhas/recentf-timer))
-  (setq suhas/recentf-timer
-        (run-with-idle-timer 300 t #'suhas/recentf-save-quietly)))
+  ;; Also saved every 5 minutes (quietly), not only on a clean exit: a
+  ;; crash no longer loses the list.
+  (recentf-autosave-interval 300))
 
 (use-package savehist
   :ensure nil

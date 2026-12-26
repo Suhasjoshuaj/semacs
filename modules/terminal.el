@@ -501,11 +501,6 @@ window, never in place of the terminal."
                                (suhas/persp-buffer-p b)))
               (buffer-list)))
 
-(defun suhas/terminal--ring ()
-  "This workspace's terminal buffers in a stable order (by name)."
-  (sort (suhas/persp-terminal-buffers)
-        :key #'buffer-name :lessp #'string<))
-
 (defun suhas/terminal--target ()
   "The terminal to act on: this buffer, else the one in the panel, else nil."
   (cond ((suhas/terminal-buffer-p (current-buffer)) (current-buffer))
@@ -558,13 +553,11 @@ Creates the first terminal of a workspace on demand."
        (completing-read "Terminal: " (mapcar #'buffer-name bufs) nil t)))))
 
 (defun suhas/terminal-cycle (step)
-  "Show the terminal STEP places along this workspace's ring (wraps)."
-  (let* ((ring (suhas/terminal--ring))
-         (pos (seq-position ring (suhas/terminal--target))))
-    (cond ((null ring) (suhas/terminal-new))
-          ((null pos) (suhas/terminal--show (car ring)))
-          (t (suhas/terminal--show
-              (nth (mod (+ pos step) (length ring)) ring))))))
+  "Show the terminal STEP places along this workspace's terminals (wraps)."
+  (if-let* ((buf (suhas/ring-step (suhas/persp-terminal-buffers)
+                                  (suhas/terminal--target) step)))
+      (suhas/terminal--show buf)
+    (suhas/terminal-new)))
 
 (defun suhas/terminal-next ()
   "SPC t l -- next terminal of this workspace."

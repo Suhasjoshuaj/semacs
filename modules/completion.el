@@ -128,49 +128,28 @@ without network) is skipped and the built-in completion keeps working."
   ;; SPC SPC shows: this workspace's buffers, then recent files.
   ;; Narrow with:  t = this workspace's terminals   b = ALL buffers
   ;;               SPC = hidden buffers (*Messages*, *Warnings*, Eglot ...)
-  (defvar suhas/consult-source-workspace
-    `( :name     "Workspace"
-       :narrow   ?w
-       :category buffer
-       :face     consult-buffer
-       :history  buffer-name-history
-       :state    ,#'consult--buffer-state
-       :default  t
-       :items
-       ,(lambda ()
-          (consult--buffer-query
-           :sort 'visibility
-           :as #'buffer-name
-           :predicate (lambda (buf)
-                        (and (suhas/persp-buffer-p buf)
-                             (not (suhas/terminal-buffer-p buf)))))))
-    "Buffers of the current workspace, without its terminals.")
-
-  (defvar suhas/consult-source-terminal
-    `( :name     "Terminal"
-       :narrow   ?t
-       :hidden   t
-       :category buffer
-       :face     consult-buffer
-       :history  buffer-name-history
-       :state    ,#'consult--buffer-state
-       :items
-       ,(lambda ()
-          (consult--buffer-query
-           :sort 'visibility
-           :as #'buffer-name
-           :predicate (lambda (buf)
-                        (and (suhas/persp-buffer-p buf)
-                             (suhas/terminal-buffer-p buf))))))
-    "Terminals of the current workspace; shown after narrowing with t.")
-
   (consult-customize consult-source-buffer :hidden t :default nil)
   (setq consult-buffer-sources
-        '(suhas/consult-source-workspace
-          consult-source-recent-file
-          suhas/consult-source-terminal
-          consult-source-buffer
-          consult-source-hidden-buffer)))
+        (list (suhas/--consult-workspace-source "Workspace" ?w nil :default t)
+              'consult-source-recent-file
+              (suhas/--consult-workspace-source "Terminal" ?t t :hidden t)
+              'consult-source-buffer
+              'consult-source-hidden-buffer)))
+
+(defun suhas/--consult-workspace-source (name narrow terminals &rest props)
+  "Consult buffer source NAME (key NARROW): this workspace's terminals
+when TERMINALS is non-nil, else its other buffers. PROPS are added."
+  (append props
+          `( :name ,name :narrow ,narrow :category buffer :face consult-buffer
+             :history buffer-name-history :state ,#'consult--buffer-state
+             :items
+             ,(lambda ()
+                (consult--buffer-query
+                 :sort 'visibility :as #'buffer-name
+                 :predicate (lambda (buf)
+                              (and (suhas/persp-buffer-p buf)
+                                   (eq (not terminals)
+                                       (not (suhas/terminal-buffer-p buf))))))))))
 
 ;;; ============================================================
 ;;; EMBARK — act on the candidate (or the thing at point)

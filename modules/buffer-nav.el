@@ -21,16 +21,12 @@ Buffer cycling then changes that window, never the panel."
       (select-window win))))
 
 (defun suhas/cycle-buffer (step)
-  "Switch STEP places along this workspace's buffers.
-The order is by name, so it is the same ring in both directions (like
-editor tabs) and never bounces between two buffers."
+  "Switch STEP places along this workspace's buffers (by name, wrapping)."
   (suhas/--leave-terminal-panel)
-  (let* ((ring (sort (seq-filter #'suhas/--cycle-buffer-p (buffer-list))
-                     :key #'buffer-name :lessp #'string<))
-         (pos (seq-position ring (current-buffer))))
-    (cond ((null ring) (message "No other buffers in this workspace"))
-          ((null pos) (switch-to-buffer (car ring)))
-          (t (switch-to-buffer (nth (mod (+ pos step) (length ring)) ring))))))
+  (if-let* ((buf (suhas/ring-step (seq-filter #'suhas/--cycle-buffer-p (buffer-list))
+                                  (current-buffer) step)))
+      (switch-to-buffer buf)
+    (message "No other buffers in this workspace")))
 
 (defun suhas/next-buffer ()
   "Next file or dired buffer of this workspace (C-,)."

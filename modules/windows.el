@@ -69,10 +69,6 @@ nil = pass nothing. Auto-detected for a default MSYS2 UCRT64 install.")
     (setq default-directory (file-name-as-directory (expand-file-name "~"))))
   (add-hook 'emacs-startup-hook #'suhas/windows-scratch-to-home)
 
-  ;; A cache written before this was Windows-aware must never be read.
-  (let ((cache (expand-file-name "env-cache.el" user-emacs-directory)))
-    (when (file-exists-p cache) (delete-file cache)))
-
   (let* ((root suhas/git-for-windows-root)
          (bash (expand-file-name "usr/bin/bash.exe" root)))
     (when (file-directory-p root)

@@ -327,15 +327,10 @@ moment later: no language server, no recent-files entry."
       confirm-kill-emacs #'y-or-n-p)
 
 ;; Pop-up buffers (help, grep results, a file opened from the terminal
-;; panel) go to ANOTHER existing window instead of splitting again. A split
-;; only happens when the frame has no other usable window.
-(defun suhas/display-in-other-window (buffer alist)
-  "`display-buffer' action: show BUFFER in the least recently used other window."
-  (when-let* ((win (get-lru-window nil nil t)))
-    (window--display-buffer buffer win 'reuse alist)))
-
-(setq display-buffer-base-action
-      '((display-buffer-reuse-window suhas/display-in-other-window)))
+;; panel) go to ANOTHER existing window instead of splitting again: the
+;; least recently used one, never a dedicated one (the terminal panel). A
+;; split only happens when the frame has no other usable window.
+(setq display-buffer-base-action '(display-buffer-use-least-recent-window))
 
 ;; Spaces, 4 wide. A project's .editorconfig overrides this per project;
 ;; go-ts-mode and makefile-mode keep their own (tab) rules.
@@ -412,6 +407,15 @@ Always t when `persp-mode' is off, so callers need no special case."
        (provided-mode-derived-p (buffer-local-value 'major-mode buf)
                                 'ghostel-mode)))
 
+(defun suhas/ring-step (buffers current step)
+  "The buffer STEP places after CURRENT among BUFFERS sorted by name, wrapping.
+The same order both ways, like editor tabs. The first buffer when CURRENT
+is not among them; nil when BUFFERS is empty."
+  (when buffers
+    (let* ((ring (sort buffers :key #'buffer-name :lessp #'string<))
+           (pos (seq-position ring current)))
+      (if pos (nth (mod (+ pos step) (length ring)) ring) (car ring)))))
+
 (defun suhas/project-dir ()
   "Root of the current project, or `default-directory' outside one."
   (if-let* ((pr (project-current)))
@@ -426,17 +430,24 @@ layout from before magit opened."
       (magit-mode-bury-buffer t)
     (kill-current-buffer)))
 
+(defun suhas/line-range ()
+  "(FIRST . LAST) line of the active region, or (LINE . LINE) of point.
+A region ending at the start of a line does not include that line."
+  (if (use-region-p)
+      (cons (line-number-at-pos (region-beginning) t)
+            (line-number-at-pos (max (region-beginning) (1- (region-end))) t))
+    (let ((line (line-number-at-pos nil t))) (cons line line))))
+
 (defun suhas/location ()
   "`path:line' of point relative to the project root (`path:first-last'
 with an active region)."
   (unless buffer-file-name
     (user-error "This buffer is not visiting a file"))
-  (let ((path (file-relative-name buffer-file-name (suhas/project-dir))))
-    (if (use-region-p)
-        (format "%s:%d-%d" path
-                (line-number-at-pos (region-beginning) t)
-                (line-number-at-pos (max (region-beginning) (1- (region-end))) t))
-      (format "%s:%d" path (line-number-at-pos nil t)))))
+  (let ((path (file-relative-name buffer-file-name (suhas/project-dir)))
+        (lines (suhas/line-range)))
+    (if (= (car lines) (cdr lines))
+        (format "%s:%d" path (car lines))
+      (format "%s:%d-%d" path (car lines) (cdr lines)))))
 
 (defun suhas/copy-location ()
   "Copy `path:line' of point to the kill ring (SPC f y).

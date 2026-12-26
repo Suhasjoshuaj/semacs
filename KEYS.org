@@ -172,7 +172,7 @@ or =C-u 5=.
 | SPC u t   | suhas/theme-menu                | pick theme                                    |
 | SPC u n   | suhas/next-theme                | next theme                                    |
 | SPC u p   | suhas/prev-theme                | previous theme                                |
-| SPC l w   | suhas/toggle-line-wrap          | line wrap                                     |
+| SPC l w   | visual-line-mode                | line wrap                                     |
 | SPC c k   | suhas/open-keys                 | this cheat sheet                              |
 | SPC c o   | suhas/open-local                | your local.el                                 |
 | SPC c e   | suhas/open-config               | any config file                               |
