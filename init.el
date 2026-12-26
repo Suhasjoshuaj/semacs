@@ -30,7 +30,7 @@
 
 (defun suhas/load-module (name)
   "Load module NAME: modules/NAME.elc when it is newer than the source
-\(native code once Emacs has compiled it), else modules/NAME.el.
+\(its native code, when compiled), else modules/NAME.el.
 A missing file or an error is REPORTED, not fatal; the name is
 remembered in `suhas/failed-modules' for `suhas/doctor'."
   (condition-case err
@@ -43,11 +43,19 @@ remembered in `suhas/failed-modules' for `suhas/doctor'."
                               name (error-message-string err))
                       :error))))
 
+;; Emacs would native-compile each loaded .elc by itself (JIT), from the
+;; SOURCE and in a clean Emacs without core.el's use-package defaults:
+;; every `use-package' then loads its package at startup (measured 0.4 s
+;; -> 1.45 s). So modules get their native code from the step below.
+(with-eval-after-load 'comp-run
+  (add-to-list 'native-comp-jit-compilation-deny-list
+               (regexp-quote suhas/modules-directory)))
+
 (defun suhas/compile-modules ()
-  "Byte-compile every module whose .elc is missing or older than its .el.
+  "Compile every module whose .elc is missing or older than its .el:
+byte code, plus native code where Emacs supports it.
 Runs in a separate Emacs, so this session never waits; the next start
-loads the compiled files (and Emacs native-compiles them in the
-background). Called by itself after startup and after SPC c r."
+loads the compiled files. Called by itself after startup and after SPC c r."
   (interactive)
   (let ((stale (seq-filter (lambda (el) (file-newer-than-file-p el (concat el "c")))
                            (directory-files suhas/modules-directory t "\\.el\\'"))))
@@ -67,7 +75,16 @@ background). Called by itself after startup and after SPC c r."
                               (setq use-package-always-defer t
                                     use-package-always-ensure t
                                     use-package-ensure-function #'ignore))"
-                  "-f" "batch-byte-compile" ,@stale)
+                  "--eval" "(let ((failed nil))
+                              (dolist (file command-line-args-left)
+                                (if (byte-compile-file file)
+                                    (when (native-comp-available-p)
+                                      (condition-case nil (native-compile file)
+                                        (error (setq failed t))))
+                                  (setq failed t)))
+                              (setq command-line-args-left nil)
+                              (kill-emacs (if failed 1 0)))"
+                  ,@stale)
        :sentinel (lambda (proc _event)
                    (unless (process-live-p proc)
                      (unless (zerop (process-exit-status proc))

@@ -22,6 +22,26 @@
           (pcase status ('ok "[ok]") ('warn "[warn]") ('fail "[FAIL]") (_ "[..]"))
           label detail))
 
+(defconst suhas/doctor--internals
+  '((ghostel ghostel--send-encoded ghostel--send-string ghostel--viewport-row-at
+             ghostel--cursor-char-pos ghostel--cursor-pos ghostel--term-cols
+             ghostel--input-mode ghostel-program-status ghostel-environment
+             ghostel-point-on-cursor-row-p ghostel-command-running-p
+             ghostel-mouse-release-or-set-point)
+    (evil-ghostel evil-ghostel--sync-render evil-ghostel--prompt-active-p
+                  evil-ghostel--clamp evil-ghostel--escape evil-ghostel--escape-mode
+                  evil-ghostel--input-start evil-ghostel--input-end
+                  evil-ghostel-goto-input-position evil-ghostel-delete-input-region
+                  evil-ghostel-next-line evil-ghostel-insert evil-ghostel-append
+                  evil-ghostel-insert-line evil-ghostel-append-line
+                  evil-ghostel-undo evil-ghostel-redo)
+    (eglot eglot--guess-contact eglot--connect eglot--recent-changes
+           eglot--signal-textDocument/didChange)
+    (consult consult--buffer-query consult--buffer-state))
+  "Private (or advised) symbols of packages that terminal.el, lsp.el and
+completion.el depend on. An update that renames one breaks that feature
+silently; the doctor names it instead.")
+
 (defun suhas/doctor--report ()
   "Return the health report as a string."
   (let ((out ""))
@@ -138,6 +158,22 @@
                  ((file-exists-p suhas/env-cache-file)
                   "cached in env-cache.el (M-x suhas/env-refresh re-imports)")
                  (t "inherited from the launching shell")))
+
+      (heading "PACKAGE INTERNALS (private functions this config hooks into)")
+      (pcase-dolist (`(,lib . ,syms) suhas/doctor--internals)
+        (if (not (require lib nil t))
+            (add 'info (symbol-name lib) "not installed")
+          (let ((missing (seq-remove (lambda (s) (or (fboundp s) (boundp s))) syms)))
+            (add (if missing 'fail 'ok) (symbol-name lib)
+                 (if missing
+                     (format "CHANGED by an update, now missing: %s -- see package-versions.eld"
+                             (mapconcat #'symbol-name missing) " ")
+                   (format "%d hooks present" (length syms)))))))
+      (add (if (seq-some (lambda (el) (file-newer-than-file-p el (concat el "c")))
+                         (directory-files suhas/modules-directory t "\\.el\\'"))
+               'info 'ok)
+           "compiled modules"
+           "modules load as .elc; stale ones recompile 3 s after startup (M-x suhas/compile-modules)")
 
       (heading "DISPLAY")
       (if (display-graphic-p)
