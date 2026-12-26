@@ -82,6 +82,14 @@
   (evil-define-key* 'insert evil-ghostel-mode-map
     (kbd "C-y") #'ghostel-yank
     (kbd "M-y") #'ghostel-yank-pop)
+  ;; Normal and visual state read the buffer, so Emacs's movement and copy
+  ;; keys act on it as in any other buffer. They used to go to the program:
+  ;; M-< recalled bash's oldest command, C-s froze the output (XOFF), M-w
+  ;; copied nothing. In insert state every key still goes to the program.
+  (dolist (key '("C-a" "C-s" "M-f" "M-b" "M-a" "M-e" "M-{" "M-}" "M-<" "M->"
+                 "M-v" "M-w" "C-M-f" "C-M-b"))
+    (evil-define-key* '(normal visual) evil-ghostel-mode-map
+      (kbd key) (keymap-lookup global-map key)))
   ;; A shell's cursor never moves across lines; Claude Code's input box
   ;; is edited line by line (see below).
   (advice-add 'evil-ghostel-goto-input-position :around #'suhas/terminal--goto)
@@ -95,6 +103,7 @@
   ;; `auto' ESC: to any running program (Claude Code, less, a REPL), not
   ;; only to full-screen ones; Evil normal state only at a bare prompt.
   (advice-add 'evil-ghostel--escape :around #'suhas/terminal--escape)
+  (advice-add 'evil-ghostel-toggle-send-escape :around #'suhas/terminal--toggle-escape)
   (advice-add 'evil-ghostel-undo :around #'suhas/terminal--undo)
   (advice-add 'evil-ghostel-redo :around #'suhas/terminal--redo))
 
@@ -341,16 +350,36 @@ evil-ghostel stops j at the cursor's row, which is right for a shell."
             (move-to-column col)))
       (apply fn args))))
 
+(defun suhas/terminal--auto-to-program-p ()
+  "Non-nil when `auto' ESC goes to the program: any program is running.
+evil-ghostel's own `auto' asks only whether it is full-screen; inline ones
+\(Claude Code's dialogs, a REPL) then lost ESC to Evil."
+  (or (ghostel-alt-screen-p) (ghostel-command-running-p)))
+
 (defun suhas/terminal--escape (fn &rest args)
-  "Around `evil-ghostel--escape': in `auto', ESC goes to a running program.
-evil-ghostel's `auto' asks only whether the program is full-screen; inline
-ones (Claude Code's dialogs, a REPL) then lost ESC to Evil. C-c ESC still
-reaches normal state from anywhere."
+  "Around `evil-ghostel--escape': `auto' as `suhas/terminal--auto-to-program-p'.
+C-c ESC still reaches normal state from anywhere."
   (let ((evil-ghostel--escape-mode
-         (if (and (eq evil-ghostel--escape-mode 'auto) (ghostel-command-running-p))
+         (if (and (eq evil-ghostel--escape-mode 'auto)
+                  (suhas/terminal--auto-to-program-p))
              'terminal
            evil-ghostel--escape-mode)))
     (apply fn args)))
+
+(defun suhas/terminal--toggle-escape (fn &optional arg)
+  "Around `evil-ghostel-toggle-send-escape' (C-c C-r), with this `auto'.
+From `auto' it switches to the routing auto is NOT using right now: Evil
+while a program runs (e.g. Claude Code), the program at a bare prompt.
+Without this, inside Claude Code it only went auto <-> terminal, which
+both send ESC to Claude, so Evil was unreachable."
+  (if (or arg (not (eq evil-ghostel--escape-mode 'auto)))
+      (progn
+        (funcall fn arg)
+        (when (eq evil-ghostel--escape-mode 'auto)
+          (message "ESC in this terminal: auto (now to %s)"
+                   (if (suhas/terminal--auto-to-program-p) "the program" "Evil"))))
+    ;; Numeric prefix of the toggle: 2 = terminal, 3 = evil.
+    (funcall fn (if (suhas/terminal--auto-to-program-p) 3 2))))
 
 ;; u at a prompt sends the program's own undo (Ctrl-_), which in bash and
 ;; Claude Code often takes back everything typed; neither has a redo. So u

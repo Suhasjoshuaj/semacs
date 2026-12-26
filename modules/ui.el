@@ -163,7 +163,8 @@ must not remove your current one."
 ;;; ============================================================
 
 ;; Left: Emacs's status block, Vim state, buffer, position, git branch.
-;; Right: workspace / terminal status / load and clock, diagnostics, mode.
+;; Right: workspace / terminal status / load and clock (selected window
+;; only), diagnostics, mode.
 ;; No minor-mode lighters.
 ;;
 ;; The status block is Emacs's own `U:**-':
@@ -187,7 +188,8 @@ must not remove your current one."
                 (:propertize "  %l:%c  ")
                 (vc-mode vc-mode)
                 mode-line-format-right-align
-                mode-line-misc-info
+                ;; Clock, load, workspaces: once, in the selected window.
+                (:eval (when (mode-line-window-selected-p) mode-line-misc-info))
                 (flymake-mode (" " flymake-mode-line-counters))
                 "  "
                 (:propertize mode-name face bold)

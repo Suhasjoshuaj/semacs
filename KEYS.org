@@ -205,7 +205,8 @@ or =C-u 5=.
 ** While typing in a terminal
 Every key not listed here goes to the program. ESC goes to a running program
 (Claude Code and its dialogs, less, a REPL); at a bare shell prompt it is Vim
-normal state (local.el sets `auto'; C-c C-r switches one terminal).
+normal state (local.el sets `auto'). C-c C-r switches one terminal to the
+other routing (in Claude Code: ESC to Vim normal state); again, back to auto.
 #+name: keys-in-terminal
 | Key       | Command                     | Does                                              |
 |-----------+-----------------------------+---------------------------------------------------|
@@ -219,12 +220,15 @@ normal state (local.el sets `auto'; C-c C-r switches one terminal).
 | C-c C-d   | ghostel-send-C-d            | Ctrl-D                                            |
 | C-c C-t   | ghostel-copy-mode           | frozen view to select/copy (q leaves)             |
 | C-c C-q   | ghostel-send-next-key       | send the next key raw (e.g. C-c C-q C-x)          |
-| C-c C-r   | evil-ghostel-toggle-send-escape | change where ESC goes in this terminal        |
+| C-c C-r   | evil-ghostel-toggle-send-escape | ESC to the other side (Evil/program), again: auto |
 
 - Click on the line you are typing (in Claude Code: any row of its input
   box): the cursor moves there.
 - =C-u= goes to the program (clears the line), as in any terminal.
 - Drag with the mouse: selects and copies.
+- Normal state reads the buffer with Emacs keys too: =M-<= =M->= =M-f= =M-b=
+  =M-v= =C-a= =C-s= =M-w= (=C-e= =C-f= =C-b= =C-d= are Vim scrolling, as in
+  any buffer). Insert state sends every key to the program.
 - Normal state: =p= =P= paste at the cursor, =u= undo (the program's own), =C-r=
   redo (types back what =u= took away), =dd= =dw= =cw= edit the current line.
   A shell edits one line at a time: =Up=/=Down= are history to it, so cursor
@@ -266,6 +270,7 @@ normal state (local.el sets `auto'; C-c C-r switches one terminal).
 | C-d     | evil-scroll-down                 | half page down                               |
 | C-u     | evil-scroll-up                   | half page up                                 |
 | C-f     | evil-scroll-page-down            | page down (C-b up)                           |
+| C-n     | suhas/evil-next-line-or-paste-pop | line down (C-p up); right after p/P: older kills |
 | z z     | evil-scroll-line-to-center       | centre the cursor line (zt top, zb bottom)   |
 | *       | evil-search-word-forward         | search word under cursor (# backwards)       |
 | /       | evil-search-forward              | search (? backwards)                         |

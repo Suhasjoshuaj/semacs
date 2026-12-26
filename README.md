@@ -265,7 +265,7 @@ the rest work without special handling.
 | `C-c C-t` | copy mode (frozen view) |
 | `C-c C-c` | send Ctrl-C |
 | `M-1`..`M-9` | switch workspace |
-| `C-c C-r` | change where ESC goes in this one terminal |
+| `C-c C-r` | ESC to the other side in this one terminal (in Claude Code: to Vim normal state); again: back to auto |
 
 **Editing what you type.** A shell owns its command line and edits one
 line at a time: to it, Up/Down mean history. So at a shell prompt the cursor
@@ -362,7 +362,8 @@ spellcheck in commit messages and prose (needs `aspell`), TRAMP for
 ## Modeline
 
 Left: Emacs's status block, then Vim state, buffer, line:column, git branch.
-Right: workspace, clock, 1-minute system load, diagnostics, major mode.
+Right: workspace, clock, 1-minute system load (these three only in the
+selected window), diagnostics, major mode.
 
 The status block reads like `U:**-`: `U` = UTF-8 (`-` plain ASCII, `1`
 Latin-1 ...), `:` / `\` / `/` = Unix / DOS / old-Mac line endings, `**`

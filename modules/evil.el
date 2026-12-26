@@ -80,6 +80,26 @@
     (comment-or-uncomment-region beg end))
   (evil-define-key* '(normal visual) 'global (kbd "gc") #'suhas/evil-comment)
 
+  ;; C-n / C-p: right after p / P they still cycle the paste through older
+  ;; kills (Evil's paste-pop); anywhere else they move a line, as in Vim
+  ;; and in Emacs (Evil alone made them an error there). Through the
+  ;; mode's remapping, so a terminal's j/k rules apply.
+  (evil-define-motion suhas/evil-next-line-or-paste-pop (count)
+    "Cycle the paste just made (C-n), else move COUNT lines down."
+    :type line
+    (if (memq last-command '(evil-paste-after evil-paste-before evil-visual-paste))
+        (evil-paste-pop-next (or count 1))
+      (funcall (or (command-remapping #'evil-next-line) #'evil-next-line) count)))
+  (evil-define-motion suhas/evil-previous-line-or-paste-pop (count)
+    "Cycle the paste just made backwards (C-p), else move COUNT lines up."
+    :type line
+    (if (memq last-command '(evil-paste-after evil-paste-before evil-visual-paste))
+        (evil-paste-pop (or count 1))
+      (funcall (or (command-remapping #'evil-previous-line) #'evil-previous-line) count)))
+  (evil-define-key* '(normal visual) 'global
+    (kbd "C-n") #'suhas/evil-next-line-or-paste-pop
+    (kbd "C-p") #'suhas/evil-previous-line-or-paste-pop)
+
   ;; SPC = leader in normal/visual/motion state. An intercept map, so no
   ;; mode's own SPC binding can shadow it.
   (dolist (state '(normal visual motion))

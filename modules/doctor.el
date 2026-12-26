@@ -34,7 +34,7 @@
                   evil-ghostel-goto-input-position evil-ghostel-delete-input-region
                   evil-ghostel-next-line evil-ghostel-insert evil-ghostel-append
                   evil-ghostel-insert-line evil-ghostel-append-line
-                  evil-ghostel-undo evil-ghostel-redo)
+                  evil-ghostel-undo evil-ghostel-redo evil-ghostel-toggle-send-escape)
     (eglot eglot--guess-contact eglot--connect eglot--recent-changes
            eglot--signal-textDocument/didChange)
     (consult consult--buffer-query consult--buffer-state))
