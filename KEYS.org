@@ -221,7 +221,9 @@ normal state (local.el sets `auto'; C-c C-r switches one terminal).
 | C-c C-q   | ghostel-send-next-key       | send the next key raw (e.g. C-c C-q C-x)          |
 | C-c C-r   | evil-ghostel-toggle-send-escape | change where ESC goes in this terminal        |
 
-- Click on the line you are typing: the cursor moves there.
+- Click on the line you are typing (in Claude Code: any row of its input
+  box): the cursor moves there.
+- =C-u= goes to the program (clears the line), as in any terminal.
 - Drag with the mouse: selects and copies.
 - Normal state: =p= =P= paste at the cursor, =u= undo (the program's own), =C-r=
   redo (types back what =u= took away), =dd= =dw= =cw= edit the current line.

@@ -11,7 +11,7 @@ what is present and what is missing.
 **What was actually tested:** semacs is used daily on Linux and Windows
 (Emacs 31.1). Every command described here was also run on Linux with the
 real packages, in terminal Emacs (`emacs -nw`) and in a graphical frame.
-Not tested: native compilation.
+Native compilation: tested on Windows (the modules run as native code).
 
 ---
 
@@ -97,6 +97,9 @@ Switch a module off in `local.el`: `(setq suhas/modules (delete "org" suhas/modu
 
 - `package-quickstart`: one autoload file, and `package.el` itself is not
   loaded on a normal start.
+- The modules load compiled (native code where Emacs has it). After you edit
+  one, its source is loaded until a background Emacs has recompiled it,
+  3 s after startup or after `SPC c r` (`M-x suhas/compile-modules`).
 - Nothing loads until it is needed. The completion UI, which-key, auto-revert,
   recent files and history switch on at the first keypress (or after half a
   second of idle time). Consult, magit, org, eglot, the terminal and the
@@ -109,7 +112,8 @@ Switch a module off in `local.el`: `(setq suhas/modules (delete "org" suhas/modu
 Measured on the same machine and Emacs 31.1 (terminal frame, byte-compiled
 packages, no native compilation), time until Evil is on and the editor is
 ready: **about 0.50 s before, about 0.20 s now**. What remains is mostly Evil
-(~0.08 s) and the theme (~0.03 s).
+(~0.08 s) and the theme (~0.03 s). On Windows (graphical frame), native-compiled
+modules start in 0.28-0.35 s against 0.45 s for the uncompiled source.
 
 For large files and long lines: bidirectional text scanning is off,
 `so-long` is on, fontification is skipped while you type, and only Git is
@@ -255,7 +259,8 @@ the rest work without special handling.
 | `C-c ESC` / `C-x ESC` | Vim normal state: move, search, yank; `i` / `a` to type again |
 | `C-c SPC` | the leader |
 | `C-y` / `M-y` | paste from your kill ring / an older kill |
-| click | moves the cursor there (on the line you are typing) |
+| click | moves the cursor there (on the line you are typing; in Claude Code, on any row of its input box) |
+| `C-u` | goes to the program: clears the line |
 | mouse drag | selects and copies |
 | `C-c C-t` | copy mode (frozen view) |
 | `C-c C-c` | send Ctrl-C |
