@@ -16,7 +16,8 @@
 ;;;
 ;;;
 ;;; EDITING THE COMMAND LINE
-;;;   - Click on the line you are typing to move the shell's cursor there.
+;;;   - Click on the line you are typing to move the shell's cursor there
+;;;     (in Claude Code: on any row of its input box).
 ;;;   - A shell's cursor only moves along its current line: to a shell,
 ;;;     Up/Down mean history, never "the line above".
 ;;;   - Claude Code's input box is different: its lines are editable with
@@ -38,6 +39,7 @@
 ;;;   C-c ESC or C-x ESC   Evil normal state (move, search, yank; i/a to type again)
 ;;;   C-c SPC              the leader          C-c C-t   copy mode (frozen view)
 ;;;   C-y / M-y            paste / older kills (p and P in normal state)
+;;;   C-u                  goes to the program (clears the line)
 ;;;   mouse drag           select = copy (y in normal state also copies)
 ;;;   C-c C-r              change where ESC goes in this terminal
 ;;;
@@ -49,11 +51,12 @@
              ghostel-buffer-focused-p)
   :custom
   (ghostel-kill-buffer-on-exit t)
-  ;; Keys Emacs keeps for itself: ghostel's defaults, the terminal map,
-  ;; buffer cycling and workspace switching. Everything else goes to the
-  ;; program.
+  ;; Keys Emacs keeps for itself: ghostel's defaults minus C-u (it clears
+  ;; the line in bash and Claude Code, as in any terminal), the terminal
+  ;; map, buffer cycling and workspace switching. Everything else goes to
+  ;; the program.
   (ghostel-keymap-exceptions
-   '("C-c" "C-x" "C-u" "C-h" "M-x" "M-:" "C-\\"
+   '("C-c" "C-x" "C-h" "M-x" "M-:" "C-\\"
      "C-." "C-`" "C-;" "C-'" "C-,"
      "M-1" "M-2" "M-3" "M-4" "M-5" "M-6" "M-7" "M-8" "M-9"))
   ;; A click on the line you are typing moves the shell's cursor
@@ -372,17 +375,19 @@ reaches normal state from anywhere."
         (setq rows (nreverse rows))
         ;; Claude Code wraps long lines itself, dropping the space at the
         ;; break: a row continues the previous one when its first word
-        ;; would not have fitted there.
-        (let ((text (car rows)) (width (+ 2 (length (car rows)))))
+        ;; would not have fitted there. Its text area is a few columns
+        ;; narrower than the terminal (prompt plus right margin; measured
+        ;; 74 columns -> rows of at most 67-70 characters).
+        (let ((text (car rows)) (len (length (car rows))))
           (dolist (row (cdr rows) text)
             (let ((word (car (split-string row))))
               (setq text (concat text
                                  (if (and word ghostel--term-cols
-                                          (> (+ width 1 (length word))
-                                             (1- ghostel--term-cols)))
+                                          (> (+ len 1 (length word))
+                                             (- ghostel--term-cols 6)))
                                      " " "\n")
                                  row)
-                    width (+ 2 (length row)))))))
+                    len (length row))))))
     (when-let* ((start (evil-ghostel--input-start))
                 (end (evil-ghostel--input-end)))
       (buffer-substring-no-properties start end))))
@@ -432,8 +437,11 @@ and pasting happen there."
                (eq ghostel--input-mode 'semi-char)
                (not (and (bound-and-true-p evil-local-mode)
                          (not (eq evil-state 'insert))))
-               (ghostel-point-on-cursor-row-p (point))
-               (require 'evil-ghostel nil t))
+               (require 'evil-ghostel nil t)
+               ;; The shell's row, or any row of Claude Code's input box
+               ;; (a long prompt wraps over several rows).
+               (or (ghostel-point-on-cursor-row-p (point))
+                   (suhas/terminal--box-row-p)))
       (evil-ghostel-goto-input-position (point)))))
 
 ;;; ============================================================
