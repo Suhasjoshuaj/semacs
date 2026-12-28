@@ -65,7 +65,9 @@ nil = pass nothing. Auto-detected for a default MSYS2 UCRT64 install.")
 (defun suhas/windows-setup ()
   "Apply the Windows-specific parts of the config."
   ;; A shortcut-launched Emacs starts in its installation directory.
-  (when (string-prefix-p (expand-file-name invocation-directory) default-directory)
+  ;; (Windows file names ignore case: "Program Files" = "PROGRAM FILES".)
+  (when (string-prefix-p (expand-file-name invocation-directory)
+                         (expand-file-name default-directory) t)
     (setq default-directory (file-name-as-directory (expand-file-name "~"))))
   (add-hook 'emacs-startup-hook #'suhas/windows-scratch-to-home)
 
@@ -95,8 +97,9 @@ nil = pass nothing. Auto-detected for a default MSYS2 UCRT64 install.")
           (setq shell-file-name (expand-file-name "bin/bash.exe" root)
                 shell-command-switch "-c")))))
 
-  ;; New files get LF line endings.
-  (prefer-coding-system 'utf-8-unix)
+  ;; New files get LF line endings. Only files: program output (git, rg,
+  ;; compilers) keeps CRLF detection, or every line would end in ^M.
+  (setq-default buffer-file-coding-system 'utf-8-unix)
 
   ;; Large fonts with many glyphs (Nerd Fonts, Iosevka): compacting the
   ;; font cache during GC makes Windows Emacs stutter.

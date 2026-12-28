@@ -1,6 +1,11 @@
 ;;; core.el --- Package manager, defaults, leader map, shared helpers  -*- lexical-binding: t; -*-
 ;;; Loads FIRST (after settings.el and local.el). Everything depends on it.
 
+;; UTF-8 everywhere (it also makes UTF-8 the preferred coding system).
+;; Before the platform setup, which may refine it (windows.el: new files
+;; get LF line endings, `utf-8-unix').
+(set-language-environment "UTF-8")
+
 ;; Platform module (modules/windows.el) setup, now that local.el was read.
 (run-hooks 'suhas/platform-setup-hook)
 
@@ -93,9 +98,6 @@ switched on here instead of during startup.")
 ;; 0.2-1s on EVERY start, so the answer is cached in env-cache.el and only
 ;; asked again when a shell startup file is newer than the cache.
 
-(use-package exec-path-from-shell
-  :commands (exec-path-from-shell-copy-envs))
-
 (defconst suhas/env-cache-file
   (expand-file-name "env-cache.el" user-emacs-directory)
   "Cache of the variables in `suhas/shell-env-variables'.")
@@ -139,10 +141,36 @@ switched on here instead of during startup.")
                   '(".profile" ".bash_profile" ".bashrc" ".zshenv" ".zprofile"
                     ".zshrc" ".config/fish/config.fish")))))
 
+(defun suhas/--shell-getenvs (names)
+  "Return (NAME . VALUE) for each of NAMES as your login shell sets it.
+VALUE is nil when the shell does not set NAME. The shell runs as an
+interactive login shell (fish: login, csh: -d), as a terminal would, and
+prints its environment with env: the same command in every shell."
+  (let* ((shell (or (getenv "SHELL") shell-file-name))
+         (args (cond ((string-match-p "t?csh\\'" shell) '("-d"))
+                     ((string-match-p "\\(?:fish\\|nu\\)\\'" shell) '("-l"))
+                     (t '("-l" "-i"))))
+         ;; Never run on a remote host (Tramp), always from home.
+         (default-directory (expand-file-name "~/")))
+    (with-temp-buffer
+      ;; stderr dropped: an interactive shell without a terminal complains.
+      (let ((status (apply #'call-process shell nil '(t nil) nil
+                           (append args '("-c" "exec env")))))
+        (unless (eql status 0)
+          (error "%s exited with %s while listing its environment" shell status)))
+      (mapcar (lambda (name)
+                (goto-char (point-max))
+                ;; The last match: rc files may print before env does.
+                (cons name (and (re-search-backward
+                                 (concat "^" (regexp-quote name) "=\\(.*\\)$") nil t)
+                                (match-string-no-properties 1))))
+              names))))
+
 (defun suhas/env-refresh ()
   "Import `suhas/shell-env-variables' from your login shell and cache them."
   (interactive)
-  (let ((pairs (exec-path-from-shell-copy-envs suhas/shell-env-variables)))
+  (let ((pairs (suhas/--shell-getenvs suhas/shell-env-variables)))
+    (suhas/--env-apply pairs)
     (with-temp-file suhas/env-cache-file
       (insert ";; Written by suhas/env-refresh. Delete to force a re-import.\n")
       (prin1 (list :variables suhas/shell-env-variables :env pairs)
@@ -158,13 +186,6 @@ switched on here instead of during startup.")
         (with-demoted-errors "semacs env import: %S"
           (suhas/env-refresh))
       (suhas/--env-apply (plist-get cache :env)))))
-
-;;; ============================================================
-;;; ENCODING — UTF-8 everywhere
-;;; ============================================================
-
-(set-language-environment "UTF-8")
-(prefer-coding-system 'utf-8)
 
 ;;; ============================================================
 ;;; FILES — no litter in project directories
@@ -317,12 +338,24 @@ moment later: no language server, no recent-files entry."
       use-dialog-box nil
       ring-bell-function #'ignore
       show-paren-delay 0
+      ;; Searching (/ ? C-s C-r) shows "3/12" before what you type.
+      isearch-lazy-count t
       sentence-end-double-space nil
       ;; POSIX wants a final newline; git flags its absence in every diff.
       require-final-newline t
       undo-limit (* 10 1024 1024)
       undo-strong-limit (* 15 1024 1024)
-      select-enable-primary t
+      ;; Text copied in another program is kept in the kill ring before
+      ;; an Emacs kill replaces it on the clipboard; no duplicate entries.
+      save-interprogram-paste-before-kill t
+      kill-do-not-save-duplicates t
+      ;; C-w without a visible region kills the word before point (as in
+      ;; Vim's insert state and every shell), not everything back to an
+      ;; invisible mark: Evil moves the mark, so that could take a screenful.
+      kill-region-dwim 'emacs-word
+      ;; `select-enable-primary' stays off (Emacs's default): Evil puts each
+      ;; visual selection in PRIMARY, so with it on, viwp pasted the
+      ;; selection over itself instead of what you yanked.
       ;; A stray C-x C-c would kill every terminal and agent at once.
       confirm-kill-emacs #'y-or-n-p)
 

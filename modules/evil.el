@@ -36,7 +36,7 @@
   "Major modes kept in Evil's Emacs state with their native keys.")
 
 (use-package evil
-  :commands (evil-mode evil-local-mode)
+  :commands (evil-local-mode)
   :init
   ;; All of these are read while Evil loads.
   (setq evil-want-keybinding nil        ; no Vim keys in special buffers
@@ -54,9 +54,11 @@
   ;; a plain `setq' leaves Evil's redo function unset.
   (evil-set-undo-system 'undo-redo)
 
-  ;; Emacs keys in insert state (see :init) also after a reload (SPC c r):
-  ;; Evil is loaded then, and only the setter drops its insert keys.
-  (customize-set-variable 'evil-disable-insert-state-bindings t)
+  ;; Emacs keys in insert state (see :init) even when Evil was loaded
+  ;; before :init ran (a first start byte-compiles it while installing).
+  ;; What the option's setter does, without loading the Customize UI
+  ;; (`customize-set-variable' cost ~25 ms of startup).
+  (evil-update-insert-state-bindings nil t)
 
   ;; Normal state binds M-. to `evil-repeat-pop-next', hiding xref's
   ;; jump-to-definition (`gd' does the same job), and C-. to
@@ -87,18 +89,31 @@
   (evil-define-motion suhas/evil-next-line-or-paste-pop (count)
     "Cycle the paste just made (C-n), else move COUNT lines down."
     :type line
-    (if (memq last-command '(evil-paste-after evil-paste-before evil-visual-paste))
-        (evil-paste-pop-next (or count 1))
-      (funcall (or (command-remapping #'evil-next-line) #'evil-next-line) count)))
+    (cond ((memq last-command '(evil-paste-after evil-paste-before evil-visual-paste))
+           (evil-paste-pop-next (or count 1)))
+          ((and (fboundp 'suhas/terminal-paste-pop)       ; p / P in a terminal
+                (suhas/terminal-paste-pop (- (or count 1)))))
+          (t (funcall (or (command-remapping #'evil-next-line) #'evil-next-line)
+                      count))))
   (evil-define-motion suhas/evil-previous-line-or-paste-pop (count)
     "Cycle the paste just made backwards (C-p), else move COUNT lines up."
     :type line
-    (if (memq last-command '(evil-paste-after evil-paste-before evil-visual-paste))
-        (evil-paste-pop (or count 1))
-      (funcall (or (command-remapping #'evil-previous-line) #'evil-previous-line) count)))
+    (cond ((memq last-command '(evil-paste-after evil-paste-before evil-visual-paste))
+           (evil-paste-pop (or count 1)))
+          ((and (fboundp 'suhas/terminal-paste-pop)
+                (suhas/terminal-paste-pop (or count 1))))
+          (t (funcall (or (command-remapping #'evil-previous-line)
+                          #'evil-previous-line)
+                      count))))
   (evil-define-key* '(normal visual) 'global
     (kbd "C-n") #'suhas/evil-next-line-or-paste-pop
     (kbd "C-p") #'suhas/evil-previous-line-or-paste-pop)
+
+  ;; / and ? show the match count (3/12) like C-s: Evil's prompt replaced
+  ;; the one `isearch-lazy-count' writes it into. Outermost, as Evil's own
+  ;; advice is (re)applied when its search code loads.
+  (advice-add 'isearch-message-prefix :filter-return #'suhas/--search-count
+              '((depth . -90)))
 
   ;; SPC = leader in normal/visual/motion state. An intercept map, so no
   ;; mode's own SPC binding can shadow it.
@@ -108,17 +123,41 @@
      (evil-get-auxiliary-keymap suhas/leader-mode-map state t t) state))
   (suhas/leader-mode 1))
 
+(defun suhas/--search-count (prompt)
+  "Filter PROMPT of `isearch-message-prefix': put the count before Evil's."
+  (if (and isearch-lazy-count (bound-and-true-p evil-search-prompt))
+      (concat (isearch-lazy-count-format) prompt)
+    prompt))
+
+;; Evil binds C-w C-f to ffap's command without loading ffap.
+(autoload 'ffap-other-window "ffap" nil t)
+
 (defun suhas/maybe-enable-evil ()
   "Turn Evil on at startup unless `suhas/vim-mode-enabled' is nil.
-An error here (package missing or broken) is reported, never fatal."
-  (when suhas/vim-mode-enabled
+Not installed yet: nothing (the failed install was reported). An error
+here (a broken package) is reported, never fatal."
+  (when (and suhas/vim-mode-enabled (fboundp 'evil-mode))
     (with-demoted-errors "semacs: could not start Evil: %S"
       (evil-mode 1))))
-(add-hook 'emacs-startup-hook #'suhas/maybe-enable-evil)
+
+;; Loading Evil takes 0.3-0.4 s (it pulls in flyspell, calc, shell ...).
+;; Done once the first frame is drawn instead of before it: the window
+;; shows that much sooner, and keys typed meanwhile wait for Evil.
+(defun suhas/--enable-evil-after-startup ()
+  "Turn Evil on as soon as Emacs is idle after startup."
+  (run-with-idle-timer 0 nil #'suhas/maybe-enable-evil))
+(add-hook 'emacs-startup-hook #'suhas/--enable-evil-after-startup)
+
+(defun suhas/--require-evil ()
+  "Load Evil, or say plainly that it is not installed."
+  (unless (require 'evil nil t)
+    (user-error "Vim keys: the evil package is not installed yet \
+\(it installs on a start with network access)")))
 
 (defun suhas/toggle-vim-mode ()
   "Toggle Evil globally (SPC c v / C-c v)."
   (interactive)
+  (suhas/--require-evil)
   (setq suhas/vim-mode-enabled (not suhas/vim-mode-enabled))
   (evil-mode (if suhas/vim-mode-enabled 1 -1))
   (message "%s keys" (if suhas/vim-mode-enabled "Vim" "Emacs")))
@@ -126,8 +165,71 @@ An error here (package missing or broken) is reported, never fatal."
 (defun suhas/evil-local-mode-toggle ()
   "Toggle Evil for the current buffer only (SPC c l)."
   (interactive)
+  (suhas/--require-evil)
   (evil-local-mode 'toggle)
   (message "This buffer: %s keys" (if evil-local-mode "Vim" "Emacs")))
+
+;;; ============================================================
+;;; LAST CHANGE — g ; g , and the . mark
+;;; ============================================================
+
+;; Evil binds g ; / g , and its `. mark to `goto-last-change' from the
+;; goto-chg package, which it does not declare as a dependency: without it
+;; all three were errors. This is the same idea read straight from the
+;; buffer's undo list (built in). goto-chg, if ever installed, wins.
+
+(defvar-local suhas--change-index nil
+  "Which change (0 = newest) g ; / g , went to last in this buffer.")
+
+(defun suhas/--change-positions ()
+  "Where this buffer changed, newest first: one place per line, at most 100."
+  (let ((positions nil) (n 0))
+    (catch 'done
+      (dolist (entry (and (listp buffer-undo-list) buffer-undo-list))
+        (when-let* ((pos (pcase entry
+                           ;; Text inserted from BEG to END: its last character.
+                           (`(,(and beg (pred integerp)) . ,(and end (pred integerp)))
+                            (max beg (1- end)))
+                           ;; Text deleted at POS.
+                           (`(,(pred stringp) . ,(and pos (pred integerp)))
+                            (abs pos)))))
+          (setq pos (max (point-min) (min pos (point-max))))
+          ;; A run of edits on one line is one change.
+          (unless (and positions
+                       (save-excursion
+                         (goto-char (min pos (car positions)))
+                         (<= (max pos (car positions)) (line-end-position))))
+            (push pos positions)
+            (when (>= (incf n) 100) (throw 'done nil))))))
+    (nreverse positions)))
+
+(defun suhas/--goto-change (step)
+  "Go STEP changes further back (negative: towards the newest)."
+  (let* ((positions (or (suhas/--change-positions)
+                        (user-error "No changes in this buffer")))
+         (again (memq last-command '(goto-last-change goto-last-change-reverse
+                                     suhas/goto-last-change
+                                     suhas/goto-last-change-reverse)))
+         (index (+ (if (and again suhas--change-index) suhas--change-index -1) step)))
+    (cond ((< index 0) (user-error "This is the newest change"))
+          ((>= index (length positions)) (user-error "No older change")))
+    (setq suhas--change-index index)
+    (goto-char (nth index positions))))
+
+(defun suhas/goto-last-change (&optional count)
+  "Go to where this buffer last changed (g ;). Again: the change before.
+With COUNT, that many changes back."
+  (interactive "p")
+  (suhas/--goto-change (prefix-numeric-value count)))
+
+(defun suhas/goto-last-change-reverse (&optional count)
+  "After g ;, go back towards the newest change (g ,)."
+  (interactive "p")
+  (suhas/--goto-change (- (prefix-numeric-value count))))
+
+(unless (fboundp 'goto-last-change)
+  (defalias 'goto-last-change #'suhas/goto-last-change)
+  (defalias 'goto-last-change-reverse #'suhas/goto-last-change-reverse))
 
 ;;; ============================================================
 ;;; PER-MODE TOUCHES
@@ -317,8 +419,17 @@ while output keeps arriving (i / a type again, at the input)."
   (interactive "p")
   (suhas/--move-lines (- (or n 1))))
 
-(bind-key* "M-n" #'suhas/line-down (suhas/m-np-override-p))
-(bind-key* "M-p" #'suhas/line-up (suhas/m-np-override-p))
+;; Above every mode's own M-n / M-p, but only where the predicate says so
+;; (a filter returning nil lets the key fall through to the mode).
+(defun suhas/--m-np-filter (cmd)
+  "CMD where M-n / M-p move lines, else nil."
+  (and (suhas/m-np-override-p) cmd))
+
+(defvar-keymap suhas/override-map
+  :doc "Keys above every mode's own (an emulation keymap)."
+  "M-n" '(menu-item "" suhas/line-down :filter suhas/--m-np-filter)
+  "M-p" '(menu-item "" suhas/line-up :filter suhas/--m-np-filter))
+(add-to-list 'emulation-mode-map-alists `((t . ,suhas/override-map)))
 
 ;; org and flyspell (commit messages, org, markdown) bind C-; C-' C-, C-.
 ;; for themselves, which would silently break the keys above in those

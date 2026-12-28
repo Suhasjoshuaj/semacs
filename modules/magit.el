@@ -4,8 +4,6 @@
 ;;; SPC is the normal leader there too. Cheat sheet in README.md.
 
 (use-package magit
-  :commands (magit-status magit-log-current magit-blame magit-diff-unstaged
-             magit-list-repositories)
   :custom
   ;; Status takes the whole frame (it needs the room)...
   (magit-display-buffer-function #'magit-display-buffer-fullframe-status-v1)
@@ -24,7 +22,7 @@
 
 ;; ESC closes magit's popup menus (c, P, F, b, l, ...) like C-g does.
 (with-eval-after-load 'transient
-  (define-key transient-map (kbd "<escape>") #'transient-quit-one))
+  (keymap-set transient-map "<escape>" #'transient-quit-one))
 
 ;; ---------------------------------------------------------------------------
 ;; Commit message buffers (COMMIT_EDITMSG, rebase todo, tag messages...)
@@ -60,11 +58,7 @@
 ;;   ]c / [c   next / previous changed hunk
 ;;   SPC g h   show the hunk's diff inline       SPC g x   revert the hunk
 (use-package diff-hl
-  :hook ((prog-mode . turn-on-diff-hl-mode)
-         (text-mode . turn-on-diff-hl-mode)
-         (conf-mode . turn-on-diff-hl-mode))
-  :commands (diff-hl-next-hunk diff-hl-previous-hunk diff-hl-show-hunk
-             diff-hl-revert-hunk)
+  :commands (diff-hl-next-hunk diff-hl-previous-hunk diff-hl-revert-hunk)
   :custom
   (diff-hl-disable-on-remote t)
   ;; Run git without blocking Emacs (needs Emacs 31): marks update after
@@ -80,6 +74,12 @@
   (with-eval-after-load 'magit
     (add-hook 'magit-post-refresh-hook #'diff-hl-magit-post-refresh)))
 
+;; Only when installed: a hook to a missing function fails in every file
+;; and skips the mode's other hooks (line numbers, Flymake).
+(when (fboundp 'turn-on-diff-hl-mode)
+  (dolist (hook '(prog-mode-hook text-mode-hook conf-mode-hook))
+    (add-hook hook #'turn-on-diff-hl-mode)))
+
 (with-eval-after-load 'evil
   (evil-define-key* 'normal 'global
     (kbd "]c") #'diff-hl-next-hunk
@@ -88,6 +88,7 @@
 ;; ---------------------------------------------------------------------------
 ;; Ediff -- in this frame, side by side, and the layout back afterwards
 ;; ---------------------------------------------------------------------------
+(declare-function ediff-setup-windows-plain "ediff-wind")
 (setq ediff-window-setup-function #'ediff-setup-windows-plain
       ediff-split-window-function #'split-window-horizontally)
 
@@ -115,7 +116,7 @@
 (use-package smerge-mode
   :ensure nil
   :commands (smerge-next smerge-prev smerge-keep-upper smerge-keep-lower
-             smerge-keep-base smerge-keep-all smerge-ediff smerge-refine
+             smerge-keep-base smerge-keep-all smerge-refine
              smerge-vc-next-conflict))
 
 ;; ---------------------------------------------------------------------------
@@ -204,13 +205,16 @@ Uses the remote of the branch's upstream, else `origin'."
            (replace-regexp-in-string "[^[:alnum:]._/-]+" "-" name))))
   (let* ((root (or (suhas/--git-string "rev-parse" "--show-toplevel")
                    (user-error "Not in a git repository")))
-         (dir (expand-file-name (string-replace "/" "-" task)
-                                (concat (directory-file-name root) ".worktrees/")))
+         ;; git's paths are on the host the repo is on; Emacs's names a
+         ;; remote one with its /ssh:host: prefix.
+         (local-dir (concat (directory-file-name root) ".worktrees/"
+                            (string-replace "/" "-" task)))
+         (dir (concat (file-remote-p default-directory) local-dir))
          (base (suhas/--git-string "rev-parse" "HEAD")))
     (when (file-exists-p dir)
       (user-error "%s exists already" (abbreviate-file-name dir)))
     (with-temp-buffer
-      (unless (eq 0 (process-file "git" nil t nil "worktree" "add" "-b" task dir "HEAD"))
+      (unless (eq 0 (process-file "git" nil t nil "worktree" "add" "-b" task local-dir "HEAD"))
         (user-error "git worktree add: %s" (string-trim (buffer-string)))))
     ;; Where the task began, for SPC g d.
     (let ((default-directory (file-name-as-directory dir)))
@@ -239,25 +243,39 @@ Uses the remote of the branch's upstream, else `origin'."
 The branch is kept for merging. git refuses while there are uncommitted
 changes."
   (interactive)
-  (let* ((root (or (suhas/--git-string "rev-parse" "--show-toplevel")
-                   (user-error "Not in a git repository")))
-         (common (suhas/--git-string "rev-parse" "--path-format=absolute"
-                                     "--git-common-dir"))
-         (main (and common (file-name-directory (directory-file-name common)))))
-    (when (and main (file-equal-p main root))
+  (let* ((top (or (suhas/--git-string "rev-parse" "--show-toplevel")
+                  (user-error "Not in a git repository")))
+         (remote (file-remote-p default-directory))
+         (root (concat remote top))
+         (common (or (suhas/--git-string "rev-parse" "--path-format=absolute"
+                                         "--git-common-dir")
+                     (user-error "git is too old for worktrees (needs 2.31+)")))
+         (main (concat remote (file-name-directory (directory-file-name common))))
+         ;; The workspace SPC p w made for it: REPO:BRANCH.
+         (workspace (format "%s:%s" (file-name-nondirectory (directory-file-name main))
+                            (suhas/--git-string "symbolic-ref" "--short" "HEAD"))))
+    (when (file-equal-p main root)
       (user-error "This is the main checkout, not a task worktree"))
     (when (yes-or-no-p (format "Remove worktree %s (the branch stays)? "
                                (abbreviate-file-name root)))
       (let ((default-directory main))
         (with-temp-buffer
-          (unless (eq 0 (process-file "git" nil t nil "worktree" "remove" root))
+          (unless (eq 0 (process-file "git" nil t nil "worktree" "remove" top))
             (user-error "git worktree remove: %s" (string-trim (buffer-string))))))
-      (dolist (buf (buffer-list))
-        (when (string-prefix-p (expand-file-name root)
-                               (expand-file-name (buffer-local-value 'default-directory buf)))
-          (let ((kill-buffer-query-functions nil)) (kill-buffer buf))))
-      (when (and (bound-and-true-p persp-mode) (cdr (persp-names)))
-        (persp-kill (persp-current-name)))
+      ;; With the slash: task "fix" must not take buffers of "fix-2". Case
+      ;; ignored where file names do (Windows: git says C:/, Emacs c:/).
+      (let ((prefix (file-name-as-directory (expand-file-name root)))
+            (fold (file-name-case-insensitive-p main)))
+        (dolist (buf (buffer-list))
+          (when (string-prefix-p prefix
+                                 (expand-file-name
+                                  (buffer-local-value 'default-directory buf))
+                                 fold)
+            (let ((kill-buffer-query-functions nil)) (kill-buffer buf)))))
+      (when (and (bound-and-true-p persp-mode)
+                 (member workspace (persp-names))
+                 (cdr (persp-names)))
+        (persp-kill workspace))
       (message "Removed %s" (abbreviate-file-name root)))))
 
 (suhas/leader

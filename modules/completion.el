@@ -21,14 +21,13 @@
   (vertico-count 12)
   (vertico-resize nil)      ; fixed height, no jumping while typing
   (vertico-cycle t)
-  :bind (:map vertico-map
-              ("C-j" . vertico-next)
-              ("C-k" . vertico-previous)
-              ;; DEL at a directory boundary goes up one level.
-              ("RET" . vertico-directory-enter)
-              ("DEL" . vertico-directory-delete-char)
-              ("M-DEL" . vertico-directory-delete-word))
-  :hook (rfn-eshadow-update-overlay . vertico-directory-tidy))
+  :config
+  (keymap-set vertico-map "C-j" #'vertico-next)
+  (keymap-set vertico-map "C-k" #'vertico-previous)
+  ;; DEL at a directory boundary goes up one level.
+  (keymap-set vertico-map "RET" #'vertico-directory-enter)
+  (keymap-set vertico-map "DEL" #'vertico-directory-delete-char)
+  (keymap-set vertico-map "M-DEL" #'vertico-directory-delete-word))
 
 (defun suhas/completion-first-input ()
   "Switch the completion UI on (first keypress).
@@ -44,6 +43,11 @@ without network) is skipped and the built-in completion keeps working."
     (when (fboundp mode)
       (funcall mode 1))))
 (add-hook 'suhas/first-input-hook #'suhas/completion-first-input)
+
+;; ~/ or / typed after a path drops the old path. (Only when installed: a
+;; failing hook here would break every file prompt.)
+(when (fboundp 'vertico-directory-tidy)
+  (add-hook 'rfn-eshadow-update-overlay-hook #'vertico-directory-tidy))
 
 ;;; ============================================================
 ;;; ORDERLESS
@@ -91,16 +95,7 @@ without network) is skipped and the built-in completion keeps working."
 ;;; CONSULT
 ;;; ============================================================
 
-;; Definitions / references: one list with live preview instead of an
-;; *xref* buffer. (`consult-xref' is autoloaded; this does not load consult.)
-(setq xref-show-xrefs-function #'consult-xref
-      xref-show-definitions-function #'consult-xref)
-
 (use-package consult
-  :bind
-  ([remap switch-to-buffer] . consult-buffer)
-  ([remap goto-line] . consult-goto-line)
-  ([remap imenu] . consult-imenu)
   :custom
   ;; Debounced preview: without it every cursor move through a big result
   ;; list opens a file.
@@ -136,6 +131,18 @@ without network) is skipped and the built-in completion keeps working."
               'consult-source-buffer
               'consult-source-hidden-buffer)))
 
+;; Emacs's own commands go through consult once it is installed: C-x b,
+;; M-g g, imenu, and definitions / references as one list with live
+;; preview instead of an *xref* buffer. Not before (a first start without
+;; network): then they stay Emacs's own and keep working. An installed
+;; package's commands are already defined (autoloads); nothing loads here.
+(when (fboundp 'consult-buffer)
+  (keymap-global-set "<remap> <switch-to-buffer>" #'consult-buffer)
+  (keymap-global-set "<remap> <goto-line>" #'consult-goto-line)
+  (keymap-global-set "<remap> <imenu>" #'consult-imenu)
+  (setq xref-show-xrefs-function #'consult-xref
+        xref-show-definitions-function #'consult-xref))
+
 (defun suhas/--consult-workspace-source (name narrow terminals &rest props)
   "Consult buffer source NAME (key NARROW): this workspace's terminals
 when TERMINALS is non-nil, else its other buffers. PROPS are added."
@@ -164,9 +171,6 @@ when TERMINALS is non-nil, else its other buffers. PROPS are added."
 ;;       C-c C-c to save them (Emacs 31's grep-edit-mode).
 ;; Not C-.: that is the terminal map.
 (use-package embark
-  :bind (("M-o" . embark-act)
-         :map minibuffer-local-map
-         ("C-c C-e" . embark-export))
   :config
   ;; Consult's grep / line / location lists export to real grep and
   ;; occur buffers.
@@ -174,6 +178,10 @@ when TERMINALS is non-nil, else its other buffers. PROPS are added."
 
 ;; Installed together with embark; loaded by it (above).
 (use-package embark-consult)
+
+(when (fboundp 'embark-act)             ; installed (see consult above)
+  (keymap-global-set "M-o" #'embark-act)
+  (keymap-set minibuffer-local-map "C-c C-e" #'embark-export))
 
 ;;; ============================================================
 ;;; CORFU — in-buffer completion popup
@@ -197,11 +205,22 @@ when TERMINALS is non-nil, else its other buffers. PROPS are added."
   (corfu-quit-no-match t)
   ;; Documentation beside the popup once you rest on a candidate.
   (corfu-popupinfo-delay '(1.0 . 0.3))
-  :bind
+  :config
   ;; RET always means newline; TAB accepts.
-  (:map corfu-map
-        ("<return>" . nil)
-        ("RET" . nil)))
+  (keymap-unset corfu-map "RET")
+  (keymap-unset corfu-map "<return>"))
+;; ESC (back to Vim normal state) also closes the popup; it stayed open
+;; and kept the arrow keys.
+(with-eval-after-load 'evil
+  (with-eval-after-load 'corfu
+    (add-hook 'evil-insert-state-exit-hook #'corfu-quit)))
+
+;; Emacs 30+ adds dictionary words to completion in every text buffer
+;; (commit messages, markdown, org). That needs a word list most machines
+;; lack: completion then failed with "No plain word-list found". Words come
+;; from cape-dabbrev (below) instead, as the Corfu manual recommends.
+(setq text-mode-ispell-word-completion nil)
+
 ;; If the popup lags with a slow server (jdtls), raise `corfu-auto-prefix'
 ;; to 3 in local.el: every key past the prefix is a completion request.
 
@@ -222,8 +241,9 @@ with 26 large files open."
   ;; Scanning buffers for 2-letter prefixes stutters on big files.
   (cape-dabbrev-min-length 4)
   (cape-dabbrev-buffer-function #'suhas/cape-visible-buffers))
-(add-hook 'completion-at-point-functions #'cape-file t)
-(add-hook 'completion-at-point-functions #'cape-dabbrev t)
+(when (fboundp 'cape-file)             ; installed (see consult above)
+  (add-hook 'completion-at-point-functions #'cape-file t)
+  (add-hook 'completion-at-point-functions #'cape-dabbrev t))
 
 ;; Evil's `:' completion reads one position before point and signals
 ;; args-out-of-range on an empty line. No completions is the right answer.

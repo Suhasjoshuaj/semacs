@@ -54,7 +54,7 @@
 ;; Needs a debug adapter per language (debugpy, codelldb, delve, ...); see
 ;; the dape README.
 (use-package dape
-  :commands (dape dape-breakpoint-toggle dape-continue dape-next
+  :commands (dape-breakpoint-toggle dape-continue dape-next
              dape-step-in dape-step-out dape-restart dape-quit))
 
 (suhas/leader

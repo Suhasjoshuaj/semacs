@@ -15,8 +15,7 @@
 ;;; jsonrpc all pay for once it is loaded. Its pull-request sections join
 ;;; magit status from then on. Remove "forge" from `suhas/modules' to drop it.
 
-(use-package forge
-  :commands (forge-dispatch))
+(use-package forge)
 
 (suhas/leader "g f" #'forge-dispatch)
 

@@ -20,7 +20,6 @@
 ;;; .project (SPC p n creates it; use it for folders that are not git
 ;;; repos, e.g. a flat ~/cpp practice folder).
 ;;;
-(require 'cl-lib)
 
 ;;; WHERE your repos live is `suhas/repo-root-candidates' in settings.el
 ;;; (override it in local.el).
@@ -145,7 +144,7 @@ Returns the number of newly registered projects."
               (when-let* ((pr (project-current nil dir)))
                 (project-remember-project pr)
                 (push dir known)
-                (cl-incf added)))))))
+                (incf added)))))))
     (when (called-interactively-p 'interactive)
       (message "Project rescan: %d new project(s) found" added))
     added))
@@ -203,8 +202,8 @@ Returns the number of newly registered projects."
 
 ;; Global fallbacks that also work where the SPC leader does not (magit
 ;; in emacs state, speedbar, ghostel...).
-(global-set-key (kbd "C-c f") #'suhas/find-file-everywhere)
-(global-set-key (kbd "C-c g") #'suhas/grep-project)
+(keymap-global-set "C-c f" #'suhas/find-file-everywhere)
+(keymap-global-set "C-c g" #'suhas/grep-project)
 
 ;;; ============================================================
 ;;; REMEMBERING THINGS (recent files, cursor position, histories)
@@ -395,20 +394,10 @@ With CLICK (the mouse), act on what is under the pointer: [+] or name."
 Tree: . make this folder the root  ^ parent  N new file  M new folder  R rename  C copy  D delete  g refresh
 Buffers: k kill  r revert"))
 
+(keymap-global-set "C-x l" #'suhas/toggle-speedbar-window-focus)
+
 (use-package speedbar
   :ensure nil
-  :bind (("C-x l" . suhas/toggle-speedbar-window-focus)
-         :map speedbar-mode-map         ; parent of the tree and buffers maps
-         ("<remap> <speedbar-edit-line>" . suhas/speedbar-open)
-         ("<remap> <speedbar-buffer-kill-buffer>" . suhas/speedbar-kill-buffer)
-         ("TAB" . speedbar-toggle-line-expansion)
-         ("o" . suhas/speedbar-peek)
-         ("b" . suhas/speedbar-toggle-buffers)
-         ("." . suhas/speedbar-set-root)
-         ("^" . speedbar-up-directory)
-         ("N" . suhas/speedbar-new-file)
-         ("?" . suhas/speedbar-help)
-         ("q" . suhas/speedbar-close))
   :hook (speedbar-mode . suhas/speedbar-setup)
   :custom
   (speedbar-prefer-window t)
@@ -419,6 +408,18 @@ Buffers: k kill  r revert"))
   (speedbar-show-unknown-files t)
   (speedbar-directory-unshown-regexp "\\`\\.git\\'")
   :config
+  ;; In `speedbar-mode-map', the parent of the tree and buffers maps.
+  (keymap-set speedbar-mode-map "<remap> <speedbar-edit-line>" #'suhas/speedbar-open)
+  (keymap-set speedbar-mode-map "<remap> <speedbar-buffer-kill-buffer>"
+              #'suhas/speedbar-kill-buffer)
+  (keymap-set speedbar-mode-map "TAB" #'speedbar-toggle-line-expansion)
+  (keymap-set speedbar-mode-map "o" #'suhas/speedbar-peek)
+  (keymap-set speedbar-mode-map "b" #'suhas/speedbar-toggle-buffers)
+  (keymap-set speedbar-mode-map "." #'suhas/speedbar-set-root)
+  (keymap-set speedbar-mode-map "^" #'speedbar-up-directory)
+  (keymap-set speedbar-mode-map "N" #'suhas/speedbar-new-file)
+  (keymap-set speedbar-mode-map "?" #'suhas/speedbar-help)
+  (keymap-set speedbar-mode-map "q" #'suhas/speedbar-close)
   ;; Files whose functions TAB can list (imenu), besides the built-in ones.
   (speedbar-add-supported-extension
    '(".tsx?" ".jsx" ".go" ".rs" ".css" ".sh" ".org" ".md" ".json" ".ya?ml"))

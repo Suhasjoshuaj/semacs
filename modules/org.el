@@ -14,6 +14,9 @@
 
 (use-package org
   :ensure nil
+  ;; SPC o l / o i ... work before the first org file is open (they load org).
+  :commands (org-store-link org-insert-link org-todo org-schedule org-deadline
+             org-toggle-narrow-to-subtree)
   :custom
   (org-directory suhas/org-directory)
   (org-default-notes-file (expand-file-name "notes.org" suhas/org-directory))
@@ -89,8 +92,7 @@
   "Where org-roam notes live: the roam/ folder inside `suhas/org-directory'.")
 
 (use-package org-roam
-  :commands (org-roam-node-find org-roam-node-insert org-roam-buffer-toggle
-             org-roam-capture org-roam-graph)
+  :commands (org-roam-buffer-toggle)
   :custom
   (org-roam-directory suhas/org-roam-directory)
   ;; One timestamped file per note; the title you typed becomes #+title.

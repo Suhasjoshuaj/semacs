@@ -9,6 +9,9 @@
 
 (use-package eglot
   :ensure nil
+  ;; SPC e a / e r load eglot if nothing has yet (then it says whether
+  ;; this buffer has a server).
+  :commands (eglot-code-actions eglot-rename)
   :custom
   (eglot-confirm-server-edits suhas/lsp-confirm-edits)
   (eglot-ignored-server-capabilities '(:documentHighlightProvider))
@@ -51,8 +54,9 @@
 ;; uses yasnippet only when it is installed, and yasnippet itself loads
 ;; on the first such completion, never at startup. No snippet
 ;; collection: only what the server sends.
-(use-package yasnippet
-  :commands (yas-minor-mode yas-expand-snippet))
+;; No `:commands' here: Eglot checks (fboundp 'yas-minor-mode), and an
+;; autoload made for a missing yasnippet would make it offer snippets.
+(use-package yasnippet)
 
 (defun suhas/--lsp-check-changes (&rest _)
   "Resend the whole file when a recorded change was never completed."
@@ -108,7 +112,7 @@ Deferred to the end of the current command, so per-directory environments
     (add-hook 'post-command-hook #'suhas/--lsp-start 'append t)))
 
 ;; yaml-ts-mode and toml-ts-mode are text modes, hence the extra hooks
-;; (yaml-language-server; taplo for Cargo.toml / pyproject.toml).
+;; (yaml-language-server; tombi for Cargo.toml / pyproject.toml).
 (add-hook 'prog-mode-hook #'suhas/lsp-ensure)
 (add-hook 'yaml-ts-mode-hook #'suhas/lsp-ensure)
 (add-hook 'toml-ts-mode-hook #'suhas/lsp-ensure)
@@ -120,6 +124,7 @@ Deferred to the end of the current command, so per-directory environments
 (use-package flymake
   :ensure nil
   :hook (prog-mode . flymake-mode)
+  :commands (flymake-goto-next-error flymake-goto-prev-error)   ; SPC e n / p
   :custom
   (flymake-fringe-indicator-position 'right-fringe)
   (flymake-no-changes-timeout 0.5))

@@ -165,7 +165,6 @@ no classic mode in Emacs, only a tree-sitter one."
 ;; the project has no .editorconfig (that one is authoritative) and only
 ;; for local files.
 (use-package dtrt-indent
-  :commands (dtrt-indent-mode)
   :custom (dtrt-indent-verbosity 0))
 
 (defun suhas/--guess-indentation ()
@@ -178,17 +177,22 @@ no classic mode in Emacs, only a tree-sitter one."
 (dolist (hook '(prog-mode-hook yaml-ts-mode-hook))
   (add-hook hook #'suhas/--guess-indentation))
 
-(use-package markdown-mode
-  :mode (("\\.md\\'" . markdown-mode)
-         ("README\\'" . markdown-mode)))
+(use-package markdown-mode)
 
 ;; EPUB novels: nov.el, loaded only when you open a .epub.
 ;; Needs `unzip' on PATH (Git Bash has it on Windows).
 ;; Emacs state with nov's own keys (n/p chapter, SPC scroll, l/r history):
 ;; see `suhas/--reading-modes' in evil.el.
 (use-package nov
-  :mode ("\\.epub\\'" . nov-mode)
   :custom
   (nov-text-width 80))     ; reading column; t = full window width
+
+;; File types, only for installed modes: a missing one would make every
+;; such file fail to open properly. (markdown-mode registers .md itself.)
+(when (fboundp 'markdown-mode)
+  (add-to-list 'auto-mode-alist '("README\\'" . markdown-mode)))
+(when (fboundp 'nov-mode)
+  (add-to-list 'auto-mode-alist '("\\.epub\\'" . nov-mode)))
+
 ;;; langs.el ends here
 

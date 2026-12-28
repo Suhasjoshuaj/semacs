@@ -6,7 +6,7 @@
 ;;;                               in package-versions.eld (commit that file).
 ;;; M-x suhas/package-drift       (SPC c d) compare this machine to the snapshot.
 
-(require 'cl-lib)
+(eval-when-compile (require 'cl-lib))   ; cl-flet, a macro
 
 ;;; ------------------------------------------------------------
 ;;; Doctor
@@ -27,20 +27,36 @@
              ghostel--cursor-char-pos ghostel--cursor-pos ghostel--term-cols
              ghostel--input-mode ghostel-program-status ghostel-environment
              ghostel-point-on-cursor-row-p ghostel-command-running-p
-             ghostel-mouse-release-or-set-point)
+             ghostel-mouse-release-or-set-point ghostel-yank-pop
+             ghostel-mouse-paste-primary-or-release
+             ;; install.sh / install.ps1 fetch the native module with these
+             ghostel--module-directory ghostel--download-module)
     (evil-ghostel evil-ghostel--sync-render evil-ghostel--prompt-active-p
                   evil-ghostel--clamp evil-ghostel--escape evil-ghostel--escape-mode
                   evil-ghostel--input-start evil-ghostel--input-end
                   evil-ghostel-goto-input-position evil-ghostel-delete-input-region
                   evil-ghostel-next-line evil-ghostel-insert evil-ghostel-append
                   evil-ghostel-insert-line evil-ghostel-append-line
-                  evil-ghostel-undo evil-ghostel-redo evil-ghostel-toggle-send-escape)
+                  evil-ghostel-undo evil-ghostel-redo evil-ghostel-toggle-send-escape
+                  evil-ghostel-paste-after evil-ghostel-paste-before)
     (eglot eglot--guess-contact eglot--connect eglot--recent-changes
-           eglot--signal-textDocument/didChange)
-    (consult consult--buffer-query consult--buffer-state))
-  "Private (or advised) symbols of packages that terminal.el, lsp.el and
-completion.el depend on. An update that renames one breaks that feature
-silently; the doctor names it instead.")
+           eglot--signal-textDocument/didChange eglot--managed-mode
+           ;; the `eglot--dumb-flex' completion style (completion.el)
+           eglot--dumb-tryc eglot--dumb-allc)
+    (consult consult--buffer-query consult--buffer-state)
+    (vertico vertico--input)
+    ;; Built into Emacs: they can change with an Emacs upgrade.
+    (speedbar speedbar--window speedbar--buffer-name speedbar-window--close
+              speedbar-window-mode)
+    (window window--display-buffer)
+    (autorevert auto-revert--global-mode auto-revert-handler)
+    (xref xref--xref-buffer-mode)
+    (package package--initialized package--activated)
+    ;; init.el's compile step keeps use-package's install check at runtime.
+    (use-package-ensure use-package-handler/:ensure))
+  "Private (or advised) symbols of packages and of Emacs itself that this
+config and the install scripts depend on. An update that renames one
+breaks that feature silently; the doctor names it instead.")
 
 (defun suhas/doctor--report ()
   "Return the health report as a string."
@@ -167,7 +183,7 @@ silently; the doctor names it instead.")
             (add (if missing 'fail 'ok) (symbol-name lib)
                  (if missing
                      (format "CHANGED by an update, now missing: %s -- see package-versions.eld"
-                             (mapconcat #'symbol-name missing) " ")
+                             (mapconcat #'symbol-name missing " "))
                    (format "%d hooks present" (length syms)))))))
       (add (if (seq-some (lambda (el) (file-newer-than-file-p el (concat el "c")))
                          (directory-files suhas/modules-directory t "\\.el\\'"))

@@ -52,16 +52,27 @@ remembered in `suhas/failed-modules' for `suhas/doctor'."
                (regexp-quote suhas/modules-directory)))
 
 (defun suhas/compile-modules ()
-  "Compile every module whose .elc is missing or older than its .el:
-byte code, plus native code where Emacs supports it.
+  "Compile every module whose .elc is missing, older than its .el, or
+older than the last package install/update: byte code, plus native code
+where Emacs supports it.
 Runs in a separate Emacs, so this session never waits; the next start
 loads the compiled files. Called by itself after startup and after SPC c r."
   (interactive)
-  (let ((stale (seq-filter (lambda (el) (file-newer-than-file-p el (concat el "c")))
-                           (directory-files suhas/modules-directory t "\\.el\\'"))))
-    (if (not stale)
-        (when (called-interactively-p 'interactive)
-          (message "Modules are compiled and up to date"))
+  (let* ((packages (expand-file-name "package-quickstart.el" user-emacs-directory))
+         (stale (seq-filter
+                 (lambda (el)
+                   (let ((elc (concat el "c")))
+                     (or (file-newer-than-file-p el elc)
+                         ;; Packages installed or updated since: the .elc
+                         ;; holds their macros (use-package, Evil) expanded.
+                         (file-newer-than-file-p packages elc))))
+                 (directory-files suhas/modules-directory t "\\.el\\'"))))
+    (cond
+     ((process-live-p (get-process "semacs-compile")))  ; already at it
+     ((not stale)
+      (when (called-interactively-p 'interactive)
+        (message "Modules are compiled and up to date")))
+     (t
       (make-process
        :name "semacs-compile" :buffer " *semacs-compile*" :noquery t
        :command `(,(expand-file-name invocation-name invocation-directory)
@@ -69,12 +80,20 @@ loads the compiled files. Called by itself after startup and after SPC c r."
                   "--eval" ,(format "(setq package-user-dir %S)" package-user-dir)
                   ;; The use-package defaults of core.el: compiled without
                   ;; them, every `use-package' would load its package at
-                  ;; startup. Installing is left to the start that loads
-                  ;; the edited source (the .el is newer, so it runs first).
+                  ;; startup. use-package installs while COMPILING and
+                  ;; leaves no install check in the .elc: a package missing
+                  ;; then (a first start offline, a deleted elpa/) would
+                  ;; never be installed. Keep the runtime check instead
+                  ;; (`suhas/ensure-package': one memq per package).
                   "--eval" "(progn (package-activate-all) (require 'use-package)
+                              (require 'bytecomp)
                               (setq use-package-always-defer t
                                     use-package-always-ensure t
-                                    use-package-ensure-function #'ignore))"
+                                    use-package-ensure-function 'suhas/ensure-package)
+                              (advice-add 'use-package-handler/:ensure :around
+                                          (lambda (fn &rest args)
+                                            (let ((byte-compile-current-file nil))
+                                              (apply fn args)))))"
                   "--eval" "(let ((failed nil))
                               (dolist (file command-line-args-left)
                                 (if (byte-compile-file file)
@@ -89,7 +108,8 @@ loads the compiled files. Called by itself after startup and after SPC c r."
                    (unless (process-live-p proc)
                      (unless (zerop (process-exit-status proc))
                        (display-warning 'semacs "Compiling modules failed; their source \
-is loaded instead. Details in buffer \" *semacs-compile*\"." :warning))))))))
+is loaded instead. Details in buffer \" *semacs-compile*\"." :warning)))))))))
+
 (defun suhas/compile-modules-when-idle ()
   "Check the modules' compiled files once Emacs has been idle a moment."
   (run-with-idle-timer 3 nil #'suhas/compile-modules))

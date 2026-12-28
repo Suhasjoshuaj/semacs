@@ -88,6 +88,9 @@ modules/
 
 Switch a module off in `local.el`: `(setq suhas/modules (delete "org" suhas/modules))`.
 
+On Windows, new files get LF line endings (existing files keep theirs);
+program output (git, rg, compilers) is still read with CRLF detection.
+
 **Dropping Windows later:** delete `modules/windows.el` and the single line in
 `init.el` that loads it. No other file contains Windows code.
 
@@ -99,13 +102,21 @@ Switch a module off in `local.el`: `(setq suhas/modules (delete "org" suhas/modu
   loaded on a normal start.
 - The modules load compiled (native code where Emacs has it). After you edit
   one, its source is loaded until a background Emacs has recompiled it,
-  3 s after startup or after `SPC c r` (`M-x suhas/compile-modules`).
+  3 s after startup or after `SPC c r` (`M-x suhas/compile-modules`). They
+  are also recompiled after any package install or upgrade, because compiled
+  code holds the packages' macros (use-package, Evil).
 - Nothing loads until it is needed. The completion UI, which-key, auto-revert,
   recent files and history switch on at the first keypress (or after half a
   second of idle time). Consult, magit, org, eglot, the terminal and the
   formatter load on first use.
-- The login-shell PATH import is cached in `env-cache.el` and only repeated
-  when a shell startup file changes (`M-x suhas/env-refresh` forces it).
+- The login-shell PATH import (no package: the shell prints `env`) is cached
+  in `env-cache.el` and only repeated when a shell startup file changes
+  (`M-x suhas/env-refresh` forces it).
+- Evil loads just after the first frame is drawn, not before it: the window
+  appears sooner, and keys typed in that moment wait for it. With Vim keys
+  off (`suhas/vim-mode-enabled`), Evil does not load at all.
+- Keys are bound with Emacs's own `keymap-set`; `bind-key` and the
+  Customize UI are never loaded.
 - `*scratch*` starts in fundamental-mode, so no programming-mode machinery
   loads before you open a file.
 
@@ -133,8 +144,13 @@ lists what follows.
 
 **Vim states.** Normal, visual and operator keys are pure Vim. Insert state
 types with Emacs keys (`C-a` `C-e` line start/end, `C-k` kill, `C-y` paste,
-`M-f` `M-b` words) but is still Vim's insert state: `.` repeats it, counts
-work (`3ihello`), one `u` undoes it, `ESC` goes back. Reading buffers (help,
+`C-w` cut the region or else the word before, `M-f` `M-b` words) but is
+still Vim's insert state: `.` repeats it, counts
+work (`3ihello`), one `u` undoes it, `ESC` goes back. In normal state `C-n`
+/ `C-p` move a line (right after `p` / `P` they cycle the paste through older
+kills), and `g ;` / `g ,` walk back and forth through your last edits (`` `. ``
+jumps to the newest), built in, without the goto-chg package. Reading
+buffers (help,
 Info, compilation, grep, xref results, occur, `*Messages*`, man, the flymake
 list, nov EPUBs) are in Emacs state with their own keys (`q` quit, `RET`
 follow, `SPC` scroll, `n`/`p`, `g` re-run, Info's `l`/`u`); the leader there
@@ -261,7 +277,7 @@ the rest work without special handling.
 | `C-y` / `M-y` | paste from your kill ring / an older kill |
 | click | moves the cursor there (on the line you are typing; in Claude Code, on any row of its input box) |
 | `C-u` | goes to the program: clears the line |
-| mouse drag | selects and copies |
+| mouse drag | selects and copies (plain text); middle-click pastes |
 | `C-c C-t` | copy mode (frozen view) |
 | `C-c C-c` | send Ctrl-C |
 | `M-1`..`M-9` | switch workspace |
@@ -272,7 +288,10 @@ line at a time: to it, Up/Down mean history. So at a shell prompt the cursor
 never moves across lines (that is what used to drop pastes into a history
 entry). Claude Code's input box is a real multi-line editor, and there every
 line is editable with Vim keys (`i` `a` `I` `A` `x` `dd` `dj` `p` on any line);
-the cursor is driven there and never leaves the box. For long input, edit it
+the cursor is driven there and never leaves the box. Pasting works as in a
+file: `p` / `P` at the cursor, then `C-p` / `M-y` for older kills; `p` on a
+selection replaces it; `yy` copies a whole line even where the terminal
+wrapped it. For long input, edit it
 in a real buffer: `C-. e` (bash and Claude Code). `C-c C-c` (or `:wq`) sends it back, `C-c C-k` aborts. Anything a
 program opens with `$EDITOR` (`git commit` and the like) opens in this Emacs
 the same way.
@@ -387,8 +406,10 @@ theme.
 ## Troubleshooting
 
 **Packages did not install on the first start.** No network or a proxy. Emacs
-still starts; fix the network (or set `suhas/package-archives` to a mirror)
-and restart.
+still starts, warns once and stays a working plain Emacs: `C-x b`, `M-g g`,
+`M-.` and completion keep their built-in versions until consult and cape are
+there (Vim keys, the completion UI and the terminal come with their packages).
+Fix the network (or set `suhas/package-archives` to a mirror) and restart.
 
 **A file opens as plain text.** Its grammar is missing: `SPC c g`. If the
 doctor says a grammar `DOES NOT LOAD`, rebuild it with `C-u SPC c g`.
@@ -403,11 +424,12 @@ and restart.
 `suhas/repo-root-depth` levels down. `M-x suhas/project-rescan` forces a scan.
 
 **Something behaves oddly after a package upgrade.**
-`M-x package-quickstart-refresh`, restart. `SPC c d` shows what changed
-against your snapshot.
+`M-x package-quickstart-refresh`, restart (the modules recompile by
+themselves a few seconds later). `SPC c h` names any package internals the
+upgrade renamed; `SPC c d` shows what changed against your snapshot.
 
 **A key does nothing.** `C-h k <key>` shows what it runs in this buffer.
 
 ---
 
-**Version 4.1** (December 2026) · Emacs 31.1+
+**Version 4.2** (December 2026) · Emacs 31.1+

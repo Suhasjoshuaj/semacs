@@ -5,8 +5,8 @@
 ;;;   (terminal Emacs: C-c n / C-c p / C-c b; leader: SPC b n / p / b)
 
 (defun suhas/--cycle-buffer-p (buf)
-  "Non-nil if BUF takes part in C-, / C-' cycling: a file or dired buffer
-of this workspace."
+  "Non-nil if BUF takes part in C-, / C-' cycling: a file, dired or magit
+buffer of this workspace, or *scratch*."
   (and (or (buffer-file-name buf)
            (string= (buffer-name buf) "*scratch*")
            (provided-mode-derived-p (buffer-local-value 'major-mode buf)
@@ -48,6 +48,8 @@ reads the window's own history instead of remembering a buffer itself."
                    (lambda (buf)
                      (and (buffer-live-p buf)
                           (not (eq buf (current-buffer)))
+                          ;; Not Emacs's internal buffers (" *temp*" ...).
+                          (not (string-prefix-p " " (buffer-name buf)))
                           (not (minibufferp buf))
                           (suhas/persp-buffer-p buf)))
                    (append (mapcar #'car (window-prev-buffers))

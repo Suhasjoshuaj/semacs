@@ -5,8 +5,7 @@
 ;;; tool (black, prettier, clang-format, rustfmt, gofmt, shfmt ...).
 ;;; format-all is loaded on first use, never at startup.
 
-(use-package format-all
-  :commands (format-all-buffer format-all-ensure-formatter))
+(use-package format-all)
 
 (defun suhas/format-buffer ()
   "Format the current buffer (SPC e f)."

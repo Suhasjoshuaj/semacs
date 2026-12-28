@@ -47,7 +47,7 @@
 ;;; your shell's own (see README, Terminal, to colour it).
 
 (use-package ghostel
-  :commands (ghostel ghostel-create ghostel-paste-string ghostel-status-next
+  :commands (ghostel-create ghostel-paste-string ghostel-status-next
              ghostel-buffer-focused-p)
   :custom
   (ghostel-kill-buffer-on-exit t)
@@ -73,7 +73,6 @@
   (ghostel-status-indicator-mode 1))
 
 (use-package evil-ghostel
-  :commands (evil-ghostel-mode)
   :custom
   (evil-ghostel-escape suhas/terminal-escape)
   :config
@@ -82,6 +81,18 @@
   (evil-define-key* 'insert evil-ghostel-mode-map
     (kbd "C-y") #'ghostel-yank
     (kbd "M-y") #'ghostel-yank-pop)
+  ;; Middle-click pastes into the program in normal state too; Evil's own
+  ;; binding wrote the text into the terminal's display instead.
+  (evil-define-key* 'normal evil-ghostel-mode-map
+    [mouse-2] #'ghostel-mouse-paste-primary-or-release)
+  ;; Right after p / P, C-p and M-y swap the paste for an older kill (C-n
+  ;; newer), as in any buffer; p on a selection replaces it; yy takes a
+  ;; whole line, not one screen row.
+  (dolist (cmd '(evil-ghostel-paste-after evil-ghostel-paste-before))
+    (advice-add cmd :after #'suhas/terminal--note-paste)
+    (advice-add cmd :around #'suhas/terminal--visual-paste))
+  (advice-add 'ghostel-yank-pop :around #'suhas/terminal--yank-pop)
+  (advice-add 'evil-yank :filter-args #'suhas/terminal--whole-lines)
   ;; Normal and visual state read the buffer, so Emacs's movement and copy
   ;; keys act on it as in any other buffer. They used to go to the program:
   ;; M-< recalled bash's oldest command, C-s froze the output (XOFF), M-w
@@ -115,7 +126,11 @@
               ;; Selecting with the mouse copies, like any terminal
               ;; emulator (keys such as M-w belong to the program).
               mouse-drag-copy-region t)
-  (when (bound-and-true-p evil-mode)
+  ;; Copies are plain text: pasted into a file with C-y, the terminal's
+  ;; colours came along.
+  (add-function :filter-return (local 'filter-buffer-substring-function)
+                #'substring-no-properties)
+  (when (and (bound-and-true-p evil-mode) (fboundp 'evil-ghostel-mode))
     (evil-ghostel-mode 1))
   (unless suhas/terminal--preloaded
     (setq suhas/terminal--preloaded t)
@@ -128,14 +143,18 @@
 (defvar suhas/terminal--preloaded nil
   "Non-nil once the editor modes for C-. e have been scheduled to load.")
 
+(defvar suhas/terminal--preload-queue '(markdown-mode sh-script)
+  "Modes C-. e will need that are still to be loaded.")
+
 (defun suhas/terminal--preload-editors ()
-  "Load the next mode C-. e will need, while Emacs is idle."
-  (when-let* ((lib (seq-find (lambda (lib) (not (featurep lib)))
-                             '(markdown-mode sh-script))))
+  "Load the next mode C-. e will need, while Emacs is idle.
+Each is tried once: one that is not installed is skipped, not retried."
+  (when suhas/terminal--preload-queue
     ;; Only after a second of idleness; otherwise retry a little later.
     (when (time-less-p 1 (or (current-idle-time) 0))
       (with-demoted-errors "semacs preload: %S"
-        (let ((inhibit-message t)) (require lib))))
+        (let ((inhibit-message t))
+          (require (pop suhas/terminal--preload-queue) nil t))))
     (run-with-timer 2 nil #'suhas/terminal--preload-editors)))
 
 ;;; ============================================================
@@ -221,7 +240,7 @@ Rows first, re-checked after each batch of keys, then columns."
           (dotimes (_ (if (zerop tries) (abs dy) 1))
             (ghostel--send-encoded (if (> dy 0) "down" "up") "")))
         (evil-ghostel--sync-render)
-        (cl-incf tries)))
+        (incf tries)))
     ;; Left/Right on the row the cursor reached.
     (let ((dx (- col (suhas/terminal--cursor-column))))
       (unless (zerop dx)
@@ -276,7 +295,7 @@ newline does)."
       (goto-char beg)
       (while (< (point) end)
         (let ((stop (min end (suhas/terminal--box-clamp (line-end-position)))))
-          (cl-incf known (max 0 (- stop (point))))
+          (incf known (max 0 (- stop (point))))
           (forward-line 1)
           (goto-char (suhas/terminal--box-clamp (point))))))
     (suhas/terminal--box-goto end)
@@ -291,7 +310,7 @@ newline does)."
                   (< extra 50))
         (ghostel--send-encoded "backspace" "")
         (evil-ghostel--sync-render)
-        (cl-incf extra))
+        (incf extra))
       (goto-char beg)
       (+ known extra))))
 
@@ -451,6 +470,77 @@ both send ESC to Claude, so Evil was unreachable."
         (unless (string-empty-p (car entry))
           (ghostel-paste-string (car entry)))
         (evil-ghostel--sync-render)))))
+
+(defvar-local suhas/terminal--paste-index nil
+  "Kill-ring index of what the last p / P sent; nil if it can't be swapped.")
+
+(defun suhas/terminal--note-paste (&optional count register &rest _)
+  "After p / P: a plain paste at the prompt may be swapped by C-p, C-n, M-y.
+Not one from a register or repeated COUNT times (REGISTER, COUNT)."
+  (setq suhas/terminal--paste-index
+        (and (null register) (memq count '(nil 1))
+             (evil-ghostel--prompt-active-p) 0)))
+
+(defun suhas/terminal--visual-paste (fn &optional count register &rest args)
+  "Around p / P: at the prompt, in visual state, replace the selection.
+FN pasted after it and stayed in visual state. As in Vim the replaced
+text goes to the kill ring; a selection in the output is left alone and
+the paste lands at the cursor. COUNT, REGISTER and ARGS are FN's."
+  (if (not (and (evil-visual-state-p) (evil-ghostel--prompt-active-p)))
+      (apply fn count register args)
+    (let ((text (if register (evil-get-register register) (current-kill 0)))
+          (range (evil-visual-range)))
+      (evil-exit-visual-state)
+      (let* ((beg (nth 0 range))
+             (last (max beg (1- (nth 1 range))))
+             (box (suhas/terminal--agent-box))
+             (input (evil-ghostel--clamp beg (nth 1 range))))
+        (when (and (if box
+                       (and (suhas/terminal--in-box-p box beg)
+                            (suhas/terminal--in-box-p box last))
+                     (and (ghostel-point-on-cursor-row-p beg)
+                          (ghostel-point-on-cursor-row-p last)))
+                   (< (car input) (cdr input)))
+          (evil-ghostel-delete (car input) (cdr input) (nth 2 range))))
+      (when text
+        (dotimes (_ (prefix-numeric-value count))
+          (ghostel-paste-string text)))
+      (setq suhas/terminal--paste-index nil))))
+
+(defun suhas/terminal-paste-pop (n)
+  "Swap the paste p / P just sent for the kill N older (N < 0: newer).
+Return nil, doing nothing, when the last command was no such paste."
+  (when (and suhas/terminal--paste-index
+             (memq last-command '(evil-ghostel-paste-after
+                                  evil-ghostel-paste-before)))
+    (let ((old (current-kill suhas/terminal--paste-index t)))
+      (setq suhas/terminal--paste-index (+ suhas/terminal--paste-index n))
+      (ghostel--send-string (make-string (length old) ?\x7f))
+      (ghostel-paste-string (current-kill suhas/terminal--paste-index t))
+      ;; So the next C-p / C-n / M-y keeps cycling.
+      (setq this-command 'evil-ghostel-paste-after))))
+
+(defun suhas/terminal--yank-pop (fn)
+  "Around `ghostel-yank-pop': after p / P swap that paste, as after C-y.
+It opened a kill-ring prompt instead."
+  (or (suhas/terminal-paste-pop 1) (funcall fn)))
+
+(defun suhas/terminal--whole-lines (args)
+  "Filter ARGS of `evil-yank': in a terminal, a line yank takes whole lines.
+The terminal splits a line wider than the window into rows: yy took one."
+  (pcase-let ((`(,beg ,end ,type . ,rest) args))
+    (if (not (and (eq type 'line) (derived-mode-p 'ghostel-mode)))
+        args
+      (save-excursion
+        (goto-char beg)
+        (while (and (not (bobp)) (get-text-property (1- (point)) 'ghostel-wrap))
+          (forward-line -1))
+        (setq beg (point))
+        (goto-char end)
+        (while (and (not (eobp)) (not (bobp))
+                    (get-text-property (1- (point)) 'ghostel-wrap))
+          (forward-line 1))
+        `(,beg ,(point) ,type ,@rest)))))
 
 (defun suhas/terminal-click (fn event &rest args)
   "Around `ghostel-mouse-release-or-set-point': click to move the shell cursor.
@@ -713,6 +803,17 @@ program reported being blocked, done or failed."
           (or (w32-short-file-name client) client)
         client))))
 
+(defun suhas/terminal--remove-dead-servers ()
+  "Delete the server files of semacs sessions that no longer run.
+A crashed Emacs leaves its semacs-PID file behind, one per crash."
+  (dolist (dir (list (bound-and-true-p server-auth-dir)
+                     (bound-and-true-p server-socket-dir)))
+    (when (and (stringp dir) (file-directory-p dir))
+      (dolist (file (directory-files dir t "\\`semacs-[0-9]+\\'"))
+        (unless (process-attributes
+                 (string-to-number (substring (file-name-nondirectory file) 7)))
+          (ignore-errors (delete-file file)))))))
+
 (defun suhas/terminal--prepare-environment ()
   "Set `ghostel-environment' before a terminal starts.
 Starts the Emacs server (once, under a name only this Emacs uses), so
@@ -724,6 +825,7 @@ point at emacsclient."
         (editor (suhas/terminal--editor)))
     (when editor
       (unless (process-live-p server-process)
+        (suhas/terminal--remove-dead-servers)
         (setq server-name (format "semacs-%d" (emacs-pid)))
         (let ((inhibit-message t)) (server-start)))
       (when (process-live-p server-process)
@@ -740,28 +842,47 @@ point at emacsclient."
 (defvar-local suhas/terminal--edit-origin nil
   "The terminal buffer that asked for this file to be edited (server).")
 
+;; The keys live in a buffer-local minor mode: `local-set-key' would have
+;; put them in the MAJOR mode's shared map, i.e. in every sh-mode or
+;; markdown buffer from then on.
+(defvar-keymap suhas/terminal-edit-mode-map
+  "C-c C-c" #'suhas/terminal-edit-finish
+  "C-c C-k" #'suhas/terminal-edit-abort)
+
+(define-minor-mode suhas/terminal-edit-mode
+  "A file a terminal program is waiting for: C-c C-c finishes, C-c C-k aborts."
+  :lighter nil)
+
 (defun suhas/terminal--edit-setup ()
-  "A program in a terminal opened this file: C-c C-c finishes, C-c C-k aborts."
+  "A program in a terminal opened this file: C-c C-c finishes, C-c C-k aborts.
+That is: you were in a terminal, or the file is a throwaway temp file (C-. e,
+bash's C-x C-e). A file opened with emacsclient from elsewhere keeps its
+mode's own C-c C-c (finish it with C-x #)."
   (let ((origin (window-buffer (selected-window))))
     (when (suhas/terminal-buffer-p origin)
-      (setq suhas/terminal--edit-origin origin)))
-  (local-set-key (kbd "C-c C-c") #'suhas/terminal-edit-finish)
-  (local-set-key (kbd "C-c C-k") #'suhas/terminal-edit-abort)
-  (message "C-c C-c (or :wq) to finish, C-c C-k to abort"))
+      (setq suhas/terminal--edit-origin origin))
+    (when (or suhas/terminal--edit-origin
+              (and buffer-file-name (suhas/--temp-file-p buffer-file-name)))
+      (suhas/terminal-edit-mode 1)
+      (message "C-c C-c (or :wq) to finish, C-c C-k to abort"))))
 
 (defun suhas/terminal-edit-finish ()
   "Save and hand the file back to the program that asked for it."
   (interactive)
-  (save-buffer)
-  (server-edit))
+  (if (bound-and-true-p with-editor-mode)
+      (with-editor-finish nil)          ; magit's commit message & co.
+    (save-buffer)
+    (server-edit)))
 
 (defun suhas/terminal-edit-abort ()
   "Discard the edit: the program gets an error, so nothing runs."
   (interactive)
-  (let ((term suhas/terminal--edit-origin))
-    (server-edit-abort)
-    (when (buffer-live-p term)
-      (run-at-time 0 nil #'suhas/terminal--show term))))
+  (if (bound-and-true-p with-editor-mode)
+      (with-editor-cancel nil)
+    (let ((term suhas/terminal--edit-origin))
+      (server-edit-abort)
+      (when (buffer-live-p term)
+        (run-at-time 0 nil #'suhas/terminal--show term)))))
 
 (defun suhas/terminal--edit-return ()
   "After a terminal program's file is done, go back to that terminal."

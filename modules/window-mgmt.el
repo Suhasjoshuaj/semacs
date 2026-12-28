@@ -18,7 +18,8 @@
   (persp-sort 'oldest)
   (persp-initial-frame-name "1")
   (persp-state-default-file (expand-file-name "persp-state" user-emacs-directory)))
-(add-hook 'suhas/first-input-hook #'persp-mode)
+(when (fboundp 'persp-mode)               ; installed
+  (add-hook 'suhas/first-input-hook #'persp-mode))
 
 ;;; ============================================================
 ;;; SAVED WORKSPACES — survive a restart or a crash
@@ -76,6 +77,8 @@
 
 (defun suhas/persp-switch-nth (n)
   "Switch to the Nth workspace (1-based) in creation order."
+  (unless (bound-and-true-p persp-mode)
+    (user-error "Workspaces are off (perspective not installed yet?)"))
   (let ((name (nth (1- n) (persp-names))))
     (if name
         (persp-switch name)
